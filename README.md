@@ -105,7 +105,7 @@ Build the frontend before building a wheel. Generated static files are not commi
 
 ## Bridge mode and SSH access
 
-The optional `bridge` extra supports the Bridge 0.7 series. That distribution is
+The optional `bridge` extra supports the Bridge 1.0 series. That distribution is
 not currently available on PyPI. First install a trusted upstream Bridge checkout
 into the same environment, then enable the extra:
 
@@ -114,6 +114,11 @@ python -m pip install ../virtuoso-bridge-lite
 python -m pip install -e '.[bridge]'
 # For wheel deployment instead: python -m pip install 'path/to/wheel.whl[bridge]'
 ```
+
+Bridge 1.0 clients require a matching authenticated daemon and loaded SKILL bridge.
+For local or container endpoints, set `VB_BRIDGE_TOKEN` to the client-side path of
+the shared token file and `RB_TOKEN_PATH` to the daemon-side path of that same file.
+Keep the file owner-only (`0600`); do not disable authentication to use an older daemon.
 
 Start its daemon separately; this application does not start or manage it.
 
