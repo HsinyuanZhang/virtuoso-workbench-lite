@@ -33,6 +33,8 @@
     "history": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/history"}}
   },
   "$defs": {
+    "point": {"type":"array","minItems":2,"maxItems":2,"items":{"type":"number","minimum":-1000000,"maximum":1000000}},
+    "route": {"type":"array","minItems":2,"maxItems":16,"items":{"$ref":"#/$defs/point"}},
     "name": {"type": "string", "pattern": "^[A-Za-z0-9_.$+!@-]{1,128}$"},
     "identity": {"type": "string", "minLength": 1, "maxLength": 128},
     "time": {"type": "string", "format": "date-time", "pattern": "Z$"},
@@ -43,13 +45,17 @@
       {"type": "object", "additionalProperties": false, "required": ["op", "endpoints", "outcome", "affected_nets", "affected_top_level_pins"], "properties": {
         "op": {"const": "connect"}, "endpoints": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/endpoint"}},
         "net": {"$ref": "#/$defs/name"},
+        "points": {"$ref":"#/$defs/route"},
         "outcome": {"enum": ["already-connected", "merge-existing-nets", "attach-to-existing-net", "create-net"]},
         "affected_nets": {"type": "array", "items": {"type": "string"}},
         "affected_top_level_pins": {"type": "array", "items": {"type": "string"}}
       }},
       {"type": "object", "additionalProperties": false, "required": ["op", "instance", "from_orientation", "to_orientation"], "properties": {"op": {"const": "flip-horizontal"}, "instance": {"$ref": "#/$defs/name"}, "from_orientation": {"enum": ["R0", "R90", "R180", "R270", "MY", "MYR90", "MX", "MXR90"]}, "to_orientation": {"enum": ["R0", "R90", "R180", "R270", "MY", "MYR90", "MX", "MXR90"]}}},
       {"type": "object", "additionalProperties": false, "required": ["op", "instance", "terminal"], "properties": {"op": {"const": "disconnect"}, "instance": {"$ref": "#/$defs/name"}, "terminal": {"$ref": "#/$defs/terminal_name"}}},
-      {"type": "object", "additionalProperties": false, "required": ["op", "name", "library", "cell", "view", "parameters"], "properties": {"op": {"const": "add-instance"}, "name": {"$ref": "#/$defs/name"}, "library": {"$ref": "#/$defs/name"}, "cell": {"$ref": "#/$defs/name"}, "view": {"$ref": "#/$defs/name", "default": "symbol"}, "parameters": {"$ref": "#/$defs/parameters"}}},
+      {"type": "object", "additionalProperties": false, "required": ["op", "name", "library", "cell", "view", "parameters"], "properties": {"op": {"const": "add-instance"}, "name": {"$ref": "#/$defs/name"}, "library": {"$ref": "#/$defs/name"}, "cell": {"$ref": "#/$defs/name"}, "view": {"$ref": "#/$defs/name", "default": "symbol"}, "parameters": {"$ref": "#/$defs/parameters"}, "xy":{"$ref":"#/$defs/point"}, "orientation":{"enum":["R0","R90","R180","R270","MY","MYR90","MX","MXR90"]}}},
+      {"type":"object","additionalProperties":false,"required":["op","instance","from_xy","to_xy"],"properties":{"op":{"const":"move-instance"},"instance":{"$ref":"#/$defs/name"},"from_xy":{"$ref":"#/$defs/point"},"to_xy":{"$ref":"#/$defs/point"}}},
+      {"type":"object","additionalProperties":false,"required":["op","instance","from_orientation","to_orientation"],"properties":{"op":{"const":"set-orientation"},"instance":{"$ref":"#/$defs/name"},"from_orientation":{"enum":["R0","R90","R180","R270","MY","MYR90","MX","MXR90"]},"to_orientation":{"enum":["R0","R90","R180","R270","MY","MYR90","MX","MXR90"]}}},
+      {"type":"object","additionalProperties":false,"required":["op","net","points"],"properties":{"op":{"const":"remove-wire"},"net":{"$ref":"#/$defs/name"},"points":{"type":"array","minItems":2,"maxItems":4096,"items":{"$ref":"#/$defs/point"}}}},
       {"type": "object", "additionalProperties": false, "required": ["op", "name"], "properties": {"op": {"const": "remove-instance"}, "name": {"$ref": "#/$defs/name"}}},
       {"type": "object", "additionalProperties": false, "required": ["op", "instance", "parameters"], "properties": {"op": {"const": "set-parameters"}, "instance": {"$ref": "#/$defs/name"}, "parameters": {"$ref": "#/$defs/parameters"}}},
       {"type": "object", "additionalProperties": false, "required": ["op", "name", "direction", "net"], "properties": {"op": {"const": "add-pin"}, "name": {"$ref": "#/$defs/name"}, "direction": {"enum": ["input", "output", "inputOutput"]}, "net": {"$ref": "#/$defs/name"}}}

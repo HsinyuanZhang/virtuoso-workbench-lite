@@ -6,6 +6,7 @@ import copy
 import fcntl
 import hmac
 import json
+import math
 import os
 import pwd
 import re
@@ -17,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
-from .orientation import flip_instance, flipped_orientation
+from .orientation import ORIENTATIONS, compose, flip_instance, flipped_orientation
 from .server import NAME, review_wire, revision
 
 SCHEMA = "virtuoso-workbench/design-request-v1"
@@ -94,6 +95,34 @@ def parameters(value: Any) -> dict[str, str]:
     return {name(key): text(item, "Parameter value", 64, 1) for key, item in value.items()}
 
 
+def point(value: Any) -> list[float]:
+    coordinates = items(value, 2, 2)
+    if any(
+        isinstance(v, bool) or not isinstance(v, (int, float)) or abs(v) > 1e6 or not math.isfinite(v)
+        for v in coordinates
+    ):
+        raise RequestError("Coordinates must be finite numbers within +/-1000000.")
+    return coordinates
+
+
+def route(value: Any, maximum: int = 16) -> list[list[float]]:
+    return [point(entry) for entry in items(value, maximum, 2)]
+
+
+def transform_instance(selected: dict[str, Any], transform: Callable[[list[float]], list[float]]) -> None:
+    bbox = selected.get("bbox", [])
+    if len(bbox) == 2:
+        corners = [transform([x, y]) for x in (bbox[0][0], bbox[1][0]) for y in (bbox[0][1], bbox[1][1])]
+        selected["bbox"] = [[min(p[a] for p in corners) for a in (0, 1)], [max(p[a] for p in corners) for a in (0, 1)]]
+    if selected.get("xy") is not None:
+        selected["xy"] = transform(selected["xy"])
+    for terminal in selected["terminals"]:
+        if terminal.get("xy") is not None:
+            terminal["xy"] = transform(terminal["xy"])
+        if terminal.get("source_pin_anchors") is not None:
+            terminal["source_pin_anchors"] = [transform(anchor) for anchor in terminal["source_pin_anchors"]]
+
+
 def timestamp(now: float) -> str:
     return datetime.fromtimestamp(now, timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -129,12 +158,14 @@ def apply_changes(
     working = copy.deepcopy(snapshot)
     validated = []
     unknown: set[str] = set()
+    removed: set[str] = set()
+    original_wires = list(zip(snapshot["wires"], working["wires"]))
     for raw in items(changes, 200, 0 if preview else 1):
         if not isinstance(raw, dict):
             raise RequestError("Each change must be an object.")
         change = copy.deepcopy(raw)
         operation = change.get("op")
-        if preview and operation == "connect":
+        if operation == "connect":
             for field in ("outcome", "affected_nets", "affected_top_level_pins"):
                 change.pop(field, None)
         instances = {instance["name"]: instance for instance in working["instances"]}
@@ -157,7 +188,9 @@ def apply_changes(
             raise RequestError("The terminal does not exist on the instance.")
 
         if operation == "connect":
-            obj(change, ("op", "endpoints"), ("net",))
+            obj(change, ("op", "endpoints"), ("net", "points"))
+            if "points" in change:
+                change["points"] = route(change["points"])
             endpoints = items(change["endpoints"], 2, 2)
             for endpoint in endpoints:
                 obj(endpoint, ("instance", "terminal"))
@@ -205,16 +238,24 @@ def apply_changes(
                         wire["net"] = net
             for endpoint in endpoints:
                 terminal(instances[endpoint["instance"]], endpoint["terminal"])["net"] = net
+            if "points" in change:
+                working["wires"].append({"net": net, "points": copy.deepcopy(change["points"])})
         elif operation == "disconnect":
             obj(change, ("op", "instance", "terminal"))
             terminal(instance("instance"), change["terminal"])["net"] = None
         elif operation == "add-instance":
-            obj(change, ("op", "name", "library", "cell", "parameters"), ("view",))
+            obj(change, ("op", "name", "library", "cell", "parameters"), ("view", "xy", "orientation"))
             for field in ("name", "library", "cell"):
                 name(change[field])
             change["view"] = name(change.get("view", "symbol"))
             change["parameters"] = parameters(change["parameters"])
-            if change["name"] in instances:
+            if "xy" in change:
+                change["xy"] = point(change["xy"])
+            if "orientation" in change and (
+                not isinstance(change["orientation"], str) or change["orientation"] not in ORIENTATIONS
+            ):
+                raise RequestError("Unsupported instance orientation.")
+            if change["name"] in instances or change["name"] in removed:
                 raise RequestError("The added instance name already exists.")
             matching = next(
                 (
@@ -236,12 +277,53 @@ def apply_changes(
                     "name": change["name"],
                     "library": change["library"],
                     "master": change["cell"],
-                    "orientation": "R0",
+                    "orientation": change.get("orientation", "R0"),
                     "bbox": [],
-                    "xy": None,
+                    "xy": copy.deepcopy(change.get("xy")),
                     "terminals": [{"name": name(entry), "net": None, "xy": None} for entry in terminals],
                 }
             )
+        elif operation == "move-instance":
+            obj(change, ("op", "instance", "from_xy", "to_xy"))
+            selected = instance("instance")
+            start_xy, end_xy = point(change["from_xy"]), point(change["to_xy"])
+            if start_xy != selected.get("xy"):
+                raise RequestError("The move must match the current instance position.")
+            delta = [end_xy[a] - start_xy[a] for a in (0, 1)]
+            transform_instance(selected, lambda p: [p[a] + delta[a] for a in (0, 1)])
+        elif operation == "set-orientation":
+            obj(change, ("op", "instance", "from_orientation", "to_orientation"))
+            selected = instance("instance")
+            start = text(change["from_orientation"], "From orientation", 8, 1)
+            end = text(change["to_orientation"], "To orientation", 8, 1)
+            if start not in ORIENTATIONS or end not in ORIENTATIONS or selected.get("orientation") != start:
+                raise RequestError("The orientation change must match a supported current orientation.")
+            old = ORIENTATIONS[start]
+            matrix = compose(ORIENTATIONS[end], ((old[0][0], old[1][0]), (old[0][1], old[1][1])))
+            pivot = selected.get("xy")
+            if pivot is not None:
+                transform_instance(
+                    selected,
+                    lambda p: [pivot[a] + sum(matrix[a][b] * (p[b] - pivot[b]) for b in (0, 1)) for a in (0, 1)],
+                )
+            selected["orientation"] = end
+        elif operation == "remove-wire":
+            obj(change, ("op", "net", "points"))
+            name(change["net"])
+            route(change["points"], 4096)
+            found = next(
+                (
+                    wire
+                    for original, wire in original_wires
+                    if original["net"] == change["net"]
+                    and original["points"] == change["points"]
+                    and any(wire is current for current in working["wires"])
+                ),
+                None,
+            )
+            if found is None:
+                raise RequestError("The wire figure does not match an existing snapshot wire.")
+            working["wires"] = [wire for wire in working["wires"] if wire is not found]
         elif operation == "flip-horizontal":
             obj(change, ("op", "instance", "from_orientation", "to_orientation"))
             selected = instance("instance")
@@ -257,6 +339,7 @@ def apply_changes(
         elif operation == "remove-instance":
             obj(change, ("op", "name"))
             working["instances"].remove(instance("name"))
+            removed.add(change["name"])
             unknown.discard(change["name"])
         elif operation == "set-parameters":
             obj(change, ("op", "instance", "parameters"))
