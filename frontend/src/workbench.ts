@@ -761,6 +761,7 @@ element("open-form").addEventListener("submit", (event) => {
 element("open-demo").addEventListener("click", () => open("/api/demo"));
 element("net-search").addEventListener("input", renderNets);
 element("instances").addEventListener("change", () => {
+  selectedWire = null;
   state.instance = element("instances").value;
   renderInspector();
   draw();
@@ -914,6 +915,7 @@ canvas.addEventListener("pointerup", (event) => {
     }
     if (tool === "Move" && (hit?.kind === "device" || hit?.kind === "terminal")) {
       moving = hit.kind === "device" ? hit.instance : hit.port.instance;
+      selectedWire = null;
       state.instance = moving; draw(); return;
     }
   } catch (error) { message(String(error), true); return; }

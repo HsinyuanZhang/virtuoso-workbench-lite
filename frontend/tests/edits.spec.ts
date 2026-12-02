@@ -8,6 +8,25 @@ import { clearDemoEdit } from "./edit-helpers";
 const editPath = "/api/edits/examples/Differential%20pair";
 test.beforeEach(async ({ request }) => { await clearDemoEdit(request); });
 
+test("inspector device selection replaces wire selection, and wire selection replaces the device", async ({ page }) => {
+  const snapshot = await ready(page), canvas = page.locator("#schematic");
+  const selectWire = async () => {
+    const wire = snapshot.wires.find((wire) => wire.net === "VDD")!;
+    await canvas.click({ position: await pixel(page, snapshot, [(wire.points[0][0] + wire.points[1][0]) / 2, (wire.points[0][1] + wire.points[1][1]) / 2]) });
+  };
+  await selectWire();
+  await page.locator("#instances").selectOption("MN1");
+  await page.locator("#tool-delete").click();
+  await expect(page.locator("#draft-changes")).toContainText("Remove MN1");
+  await expect(page.locator("#draft-changes")).not.toContainText("Delete wire");
+  await page.locator("#tool-undo").click();
+  await page.locator("#instances").selectOption("MN1");
+  await selectWire();
+  await page.locator("#tool-delete").click();
+  await expect(page.locator("#draft-changes")).toContainText("Delete wire VDD");
+  await expect(page.locator("#draft-changes")).not.toContainText("Remove MN1");
+});
+
 test("tap-only move and placement use the release location without a pointermove", async ({ page }) => {
   const snapshot = await ready(page), canvas = page.locator("#schematic");
   await canvas.focus(); await page.keyboard.press("m");
