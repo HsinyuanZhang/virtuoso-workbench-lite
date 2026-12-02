@@ -184,13 +184,14 @@ def test_unicode_response_limit_matches_http_encoding(tmp_path, monkeypatch):
     )
     package = build_package("devices", library_identity("/synthetic/devices"), [entry])
     store = cache(tmp_path, Bridge())
-    monkeypatch.setattr(store, "library", lambda library, cells: package)
+    monkeypatch.setattr(store, "library", lambda library, cells: ([package], []))
     response = {"packages": [package], "errors": []}
     monkeypatch.setattr(
         symbol_cache, "MAX_RESPONSE_BYTES", len(json.dumps(response, ensure_ascii=False).encode("utf-8"))
     )
-    with pytest.raises(RequestError, match="size limit"):
-        store.fetch(payload("nmos"))
+    result = store.fetch(payload("nmos"))
+    assert result["packages"] == [] and "size limit" in result["errors"][0]["message"]
+    assert len(json.dumps(result).encode("utf-8")) <= symbol_cache.MAX_RESPONSE_BYTES
 
 
 def test_library_names_cannot_collide_with_metadata_paths(tmp_path):
@@ -232,6 +233,25 @@ def test_freshness_query_is_read_only():
     query = symbol_cache.metadata_query("devices", ["nmos"])
     assert "fileTimeModified(path)" in query and "ddGetObj" in query
     assert "dbSave" not in query and "dbOpenCellViewByType" not in query
+
+
+def test_one_failed_master_preserves_hits_and_exports_other_misses(tmp_path):
+    class PartialBridge(Bridge):
+        def execute_skill(self, query, **kwargs):
+            if 'dbOpenCellViewByType("devices" "broken"' in query:
+                raise RuntimeError("Synthetic missing master")
+            return super().execute_skill(query, **kwargs)
+
+    bridge = PartialBridge()
+    store = cache(tmp_path, bridge)
+    store.fetch(payload("nmos"))
+    result = store.fetch(payload("broken", "nmos", "pmos"))
+    assert [package["symbols"][0]["cell"] for package in result["packages"]] == ["nmos", "pmos"]
+    assert result["errors"] == [
+        {"library": "devices", "cell": "broken", "view": "symbol", "message": "Synthetic missing master"}
+    ]
+    assert bridge.exports == 2
+    assert {entry["cell"] for entry in load_package(tmp_path / "devices.json")["symbols"]} == {"nmos", "pmos"}
 
 
 @pytest.mark.parametrize("budget", ["bytes", "geometry", "text"])

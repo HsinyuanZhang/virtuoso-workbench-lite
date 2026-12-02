@@ -98,9 +98,21 @@ class SymbolCache:
                 groups.setdefault(master["library"], []).append(master["cell"])
         for library, cells in groups.items():
             try:
-                package = self.library(library, cells)
-                if package is not None:
-                    response["packages"].append(package)
+                packages, errors = self.library(library, cells)
+                response["errors"].extend(errors)
+                for package in packages:
+                    candidate = {"packages": [*response["packages"], package], "errors": response["errors"]}
+                    if len(json.dumps(candidate, allow_nan=False).encode("utf-8")) > MAX_RESPONSE_BYTES - 32768:
+                        response["errors"].append(
+                            {
+                                "library": library,
+                                "cell": package["symbols"][0]["cell"],
+                                "view": "symbol",
+                                "message": "Symbol exceeds the remaining response size limit.",
+                            }
+                        )
+                    else:
+                        response["packages"].append(package)
             except (ImportError, OSError, RuntimeError, ValueError) as error:
                 response["errors"].append({"library": library, "message": str(error)[:300]})
         if len(json.dumps(response, allow_nan=False).encode("utf-8")) > MAX_RESPONSE_BYTES:
@@ -134,7 +146,7 @@ class SymbolCache:
             times[row[0]] = stamp
         return identity, times
 
-    def library(self, library: str, cells: list[str]) -> dict[str, Any] | None:
+    def library(self, library: str, cells: list[str]) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         with (self.directory / (library + ".lock")).open("a", encoding="utf-8") as lock:
             os.chmod(lock.name, 0o600)
@@ -149,7 +161,7 @@ class SymbolCache:
             }
             cells = [cell for cell in cells if cell not in configured]
             if not cells:
-                return None
+                return [], []
             path = self.directory / (library + ".json")
             meta = self.directory / (library + ".json.meta")
             cached: dict[str, Any] = {}
@@ -172,22 +184,30 @@ class SymbolCache:
             pending = [
                 cell for cell in cells if cell not in cached or times[cell] is None or stamps.get(cell) != times[cell]
             ]
-            if pending:
-                fresh = export_package(
-                    library,
-                    pending,
-                    self.host or "",
-                    self.port,
-                    client_factory=self.client_factory,
-                    decoder=self.decoder,
-                )
-                if fresh["library"]["identity"] != identity:
-                    raise SymbolPackageError("Library identity changed during symbol export. Reload the schematic.")
-                for symbol in fresh["symbols"]:
+            available = {cell: cached[cell] for cell in cells if cell not in pending}
+            errors = []
+            exported = False
+            for cell in pending:
+                try:
+                    fresh = export_package(
+                        library,
+                        [cell],
+                        self.host or "",
+                        self.port,
+                        client_factory=self.client_factory,
+                        decoder=self.decoder,
+                    )
+                    if fresh["library"]["identity"] != identity:
+                        raise SymbolPackageError("Library identity changed during symbol export. Reload the schematic.")
+                    symbol = fresh["symbols"][0]
                     cached.pop(symbol["cell"], None)
                     cached[symbol["cell"]] = symbol
-                stamps.update({cell: times[cell] for cell in pending})
-                available = dict(cached)
+                    available[cell] = symbol
+                    stamps[cell] = times[cell]
+                    exported = True
+                except (ImportError, OSError, RuntimeError, ValueError) as error:
+                    errors.append({"library": library, "cell": cell, "view": "symbol", "message": str(error)[:300]})
+            if exported:
                 while cached:
                     try:
                         if len(cached) > MAX_SYMBOLS:
@@ -203,6 +223,4 @@ class SymbolCache:
                 if not cached:
                     path.unlink(missing_ok=True)
                     meta.unlink(missing_ok=True)
-            else:
-                available = cached
-            return build_package(library, identity, [available[cell] for cell in cells])
+            return [build_package(library, identity, [available[cell]]) for cell in cells if cell in available], errors
