@@ -2,8 +2,9 @@ export interface Library { name: string; path: string; kind: "project" | "refere
 export interface CellView { name: string; type: string | null; master: string | null; mtime: string | null; owner: string | null }
 export interface LibraryCell { name: string; views: CellView[] }
 export interface NoteVersion { revision: number; text: string; author: string | null; role: "human" | "agent" | null; updated_at: string | null }
-export interface CellNote extends NoteVersion { library: string; cell: string; history: NoteVersion[] }
-export interface CellRow { cell: LibraryCell; note: CellNote | null; modified: number | null; owners: string[] }
+export interface NoteSummary extends NoteVersion { library: string; cell: string }
+export interface CellNote extends NoteSummary { history: NoteVersion[] }
+export interface CellRow { cell: LibraryCell; note: NoteSummary | null; modified: number | null; owners: string[] }
 
 const localTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "long" });
 export function formatTime(value: string | number | null, formatter = localTime): string {
@@ -55,9 +56,20 @@ export function parseNote(value: unknown): CellNote {
   const note = record(value);
   return { ...version(note), library: text(note.library), cell: text(note.cell), history: list(note.history).map(version) };
 }
-export function parseNotes(value: unknown): CellNote[] { return list(record(value).notes).map(parseNote); }
+export function parseNotes(value: unknown): NoteSummary[] {
+  return list(record(value).notes).map((raw) => {
+    const note = record(raw);
+    return { ...version(note), library: text(note.library), cell: text(note.cell) };
+  });
+}
+export function parseNotePage(value: unknown): { notes: NoteSummary[]; nextCursor: string | null } {
+  const data = record(value);
+  const nextCursor = nullable(data.next_cursor);
+  if (nextCursor !== null && !/^[a-f0-9]{64}$/.test(nextCursor)) throw new Error("Invalid note cursor.");
+  return { notes: parseNotes(data), nextCursor };
+}
 
-export function cellRows(cells: LibraryCell[], notes: CellNote[], filter: string, limit = 1000): { rows: CellRow[]; total: number } {
+export function cellRows(cells: LibraryCell[], notes: NoteSummary[], filter: string, limit = 1000): { rows: CellRow[]; total: number } {
   const byCell = new Map(notes.map((note) => [note.cell, note]));
   const query = filter.trim().toLowerCase();
   const rows = cells.flatMap((cell): CellRow[] => {

@@ -501,8 +501,13 @@ class Handler(BaseHTTPRequestHandler):
             if re.fullmatch(r"/api/libraries/[^/]+", target.path):
                 return self.send_json(self.server.library_inventory(unquote(target.path.rsplit("/", 1)[1])))
             if target.path == "/api/notes":
-                query = parse_qs(target.query, max_num_fields=1)
-                return self.send_json({"notes": self.server.note_store().list(query.get("library", [""])[0])})
+                query = parse_qs(target.query, max_num_fields=2)
+                return self.send_json(
+                    self.server.note_store().page(query.get("library", [""])[0], query.get("cursor", [None])[0])
+                )
+            if re.fullmatch(r"/api/notes/[^/]+/[^/]+", target.path):
+                library, cell = (unquote(part) for part in target.path.rsplit("/", 2)[1:])
+                return self.send_json({"note": self.server.note_store().show(library, cell)})
             if target.path == "/api/symbols":
                 return self.send_json({"packages": [json.loads(package) for package in self.server.symbol_packages]})
             if target.path == "/api/requests":

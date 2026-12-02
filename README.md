@@ -79,7 +79,13 @@ rename, like requests. Directories are 0700; files and locks are 0600. File name
 use hashes of validated library/cell names, not raw path components.
 
 Read APIs: `GET /api/libraries`, `GET /api/libraries/<library>` and
-`GET /api/notes?library=<library>`. Save with `POST /api/notes` and
+`GET /api/notes?library=<library>`. The note list contains current fields only,
+without history. Its JSON pages are bounded to 8 MiB; pass `next_cursor` as
+`cursor` on the next request until it is null. The library panel follows these
+pages and loads history only for the selected cell, through
+`GET /api/notes/<library>/<cell>`. CLI `note show` also includes history;
+CLI `note list` returns current fields and reports an error above its size limit.
+Save with `POST /api/notes` and
 `{library,cell,text,base_revision}`. The notes schema is
 `virtuoso-workbench/cell-note-v1`. All existing loopback Host/origin checks apply.
 Inventory limits: 2000 libraries, 10000 cells per library, 128 views per cell,

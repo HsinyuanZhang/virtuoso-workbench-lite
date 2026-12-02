@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -15,6 +16,7 @@ from .requests import RequestError, conflict, name, text, timestamp
 
 SCHEMA = "virtuoso-workbench/cell-note-v1"
 MAX_NOTE_BYTES = 2 * 1024 * 1024
+MAX_LIST_BYTES = 8 * 1024 * 1024
 
 
 class NoteStore:
@@ -61,21 +63,38 @@ class NoteStore:
         return result
 
     def list(self, library: str) -> list[dict[str, Any]]:
+        page = self.page(library)
+        if page["next_cursor"] is not None:
+            raise RuntimeError("Cell note list exceeds the size limit. Use the paginated HTTP API.")
+        result: list[dict[str, Any]] = page["notes"]
+        return result
+
+    def page(self, library: str, cursor: str | None = None) -> dict[str, Any]:
+        if cursor is not None and not re.fullmatch(r"[a-f0-9]{64}", cursor):
+            raise RequestError("Invalid cell note cursor.")
         directory = self.library_dir(library)
         if directory.is_symlink():
             raise RuntimeError("Cell note directory must not be a symlink.")
         result: list[dict[str, Any]] = []
-        size = 0
+        size = len(json.dumps({"notes": [], "next_cursor": "f" * 64}).encode("utf-8"))
+        previous: str | None = None
         for path in sorted(directory.glob("*.json")):
+            if cursor is not None and path.stem <= cursor:
+                continue
             note = self.read_path(path)
             cell = note.get("cell")
             if not isinstance(cell, str) or note.get("library") != library or self.path(library, cell) != path:
                 raise RuntimeError("Stored cell note identity does not match.")
-            size += len(json.dumps(note).encode("utf-8"))
-            if len(result) >= 10000 or size > 8 * 1024 * 1024:
-                raise RuntimeError("Cell note list exceeds the size limit.")
-            result.append(note)
-        return result
+            summary = {key: value for key, value in note.items() if key != "history"}
+            entry_size = len(json.dumps(summary, allow_nan=False).encode("utf-8")) + (2 if result else 0)
+            if len(result) >= 10000 or size + entry_size > MAX_LIST_BYTES:
+                if not result:
+                    raise RuntimeError("Cell note exceeds the list size limit.")
+                return {"notes": result, "next_cursor": previous}
+            size += entry_size
+            result.append(summary)
+            previous = path.stem
+        return {"notes": result, "next_cursor": None}
 
     def set(self, library: str, cell: str, message: str, base_revision: int, author: str, role: str) -> dict[str, Any]:
         path = self.path(library, cell)

@@ -1,5 +1,5 @@
-import { cellRows, emphasized, excerpt, formatTime, parseCells, parseLibraries, parseNote, parseNotes, saveError } from "./libraries";
-import type { CellNote, Library, LibraryCell } from "./libraries";
+import { cellRows, emphasized, excerpt, formatTime, parseCells, parseLibraries, parseNote, parseNotePage, parseNotes, saveError } from "./libraries";
+import type { CellNote, Library, LibraryCell, NoteSummary } from "./libraries";
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className = ""): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -12,15 +12,36 @@ async function get(path: string): Promise<unknown> {
   if (!response.ok) throw new Error(`Library request failed (${response.status}).`);
   return response.json();
 }
+async function getNote(library: string, cell: string): Promise<CellNote> {
+  const raw = await get(`/api/notes/${encodeURIComponent(library)}/${encodeURIComponent(cell)}`);
+  if (!raw || typeof raw !== "object" || !("note" in raw)) throw new Error("Invalid note response.");
+  return parseNote(raw.note);
+}
+async function getNotes(library: string): Promise<NoteSummary[]> {
+  const notes: NoteSummary[] = [];
+  const cursors = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const query = new URLSearchParams({ library });
+    if (cursor !== null) query.set("cursor", cursor);
+    const page = parseNotePage(await get(`/api/notes?${query}`));
+    notes.push(...page.notes);
+    cursor = page.nextCursor;
+    if (notes.length > 10000 || (cursor !== null && cursors.has(cursor))) throw new Error("Cell note list exceeds the supported limits.");
+    if (cursor !== null) cursors.add(cursor);
+  } while (cursor !== null);
+  return notes;
+}
 
 export class LibraryPanel {
   private loaded = false;
   private source: "demo" | "virtuoso" = "demo";
   private libraries: Library[] = [];
   private cells: LibraryCell[] = [];
-  private notes: CellNote[] = [];
+  private notes: NoteSummary[] = [];
   private library: Library | null = null;
   private generation = 0;
+  private selectionGeneration = 0;
   private selected: string | null = null;
   private readonly status = document.getElementById("library-status")!;
   private readonly detail = document.getElementById("cell-detail")!;
@@ -79,13 +100,13 @@ export class LibraryPanel {
     this.renderLibraries();
     this.renderRows(false);
     try {
-      const [rawCells, rawNotes] = await Promise.all([
+      const [rawCells, notes] = await Promise.all([
         get(`/api/libraries/${encodeURIComponent(library.name)}`),
-        get(`/api/notes?${new URLSearchParams({ library: library.name })}`),
+        getNotes(library.name),
       ]);
       if (generation !== this.generation) return;
       this.cells = parseCells(rawCells);
-      this.notes = parseNotes(rawNotes);
+      this.notes = notes;
       this.renderRows();
     } catch (error) { if (generation === this.generation) this.status.textContent = String(error); }
   }
@@ -113,6 +134,7 @@ export class LibraryPanel {
   private selectCell(cell: LibraryCell): void {
     if (!this.library) return;
     this.selected = cell.name;
+    const selectionGeneration = ++this.selectionGeneration;
     this.renderRows();
     const library = this.library.name;
     const generation = this.generation;
@@ -141,18 +163,24 @@ export class LibraryPanel {
       }
       if (!current?.history.length) history.append(node("p", "No previous versions."));
     };
-    const current = (): boolean => this.generation === generation && this.selected === cell.name;
+    const current = (): boolean => this.generation === generation && this.selectionGeneration === selectionGeneration;
+    const loadNote = async (): Promise<void> => {
+      const latest = await getNote(library, cell.name);
+      if (!current()) return;
+      this.notes = [...this.notes.filter((entry) => entry.cell !== cell.name), ...parseNotes({ notes: [latest] })];
+      baseRevision = latest.revision;
+      editor.value = latest.text;
+      renderHistory(latest.revision ? latest : undefined);
+      editor.disabled = false;
+      save.disabled = false;
+      this.renderRows();
+    };
     reload.addEventListener("click", async () => {
       if (!confirm("Reload the latest note and replace the text in this editor?")) return;
       reload.disabled = true;
       try {
-        const notes = parseNotes(await get(`/api/notes?${new URLSearchParams({ library })}`));
+        await loadNote();
         if (!current()) return;
-        this.notes = notes;
-        const latest = notes.find((entry) => entry.cell === cell.name);
-        baseRevision = latest?.revision ?? 0;
-        editor.value = latest?.text ?? "";
-        renderHistory(latest);
         feedback.textContent = "Latest note loaded.";
         feedback.className = "";
         this.renderRows();
@@ -171,7 +199,7 @@ export class LibraryPanel {
         const saved = parseNote(raw.note);
         if (!current()) return;
         baseRevision = saved.revision;
-        this.notes = [...this.notes.filter((entry) => entry.cell !== cell.name), saved];
+        this.notes = [...this.notes.filter((entry) => entry.cell !== cell.name), ...parseNotes({ notes: [saved] })];
         feedback.textContent = editor.value === message ? "Note saved." : "Note saved. Newer text in the editor is not saved yet.";
         feedback.className = "";
         renderHistory(saved);
@@ -193,7 +221,13 @@ export class LibraryPanel {
       open.addEventListener("click", () => this.open(library, cell.name, this.source));
       this.detail.append(open);
     }
-    renderHistory(note);
+    history.append(node("p", "Loading note history…"));
     this.detail.append(label, editor, author, controls, feedback, history);
+    editor.disabled = true;
+    save.disabled = true;
+    reload.disabled = true;
+    void loadNote().catch((error: unknown) => {
+      if (current()) feedback.textContent = `Could not load the cell note: ${String(error)}`;
+    }).finally(() => { reload.disabled = false; });
   }
 }

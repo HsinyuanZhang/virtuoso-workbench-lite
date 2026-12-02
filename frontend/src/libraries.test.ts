@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellRows, emphasized, excerpt, formatTime, parseCells, parseLibraries, parseNote, parseNotes, saveError } from "./libraries";
+import { cellRows, emphasized, excerpt, formatTime, parseCells, parseLibraries, parseNote, parseNotePage, parseNotes, saveError } from "./libraries";
 import type { CellNote, LibraryCell } from "./libraries";
 
 const cells: LibraryCell[] = [
@@ -14,10 +14,21 @@ describe("library metadata", () => {
   it("parses synthetic libraries, nullable view fields and notes", () => {
     expect(parseLibraries({ source: "demo", libraries: [{ name: "examples", path: "/demo/examples", kind: "project" }] }).source).toBe("demo");
     expect(parseCells({ cells })).toEqual(cells);
-    expect(parseNotes({ notes: [note] })).toEqual([note]);
+    const { history, ...summary } = note;
+    expect(parseNote(note).history).toEqual(history);
+    expect(parseNotes({ notes: [summary] })).toEqual([summary]);
+    expect(parseNotes({ notes: [note] })).toEqual([summary]);
     expect(parseNote({ ...note, history: [{ ...note, revision: 1 }] }).history).toHaveLength(1);
     expect(parseCells({ cells: [] })).toEqual([]);
     expect(parseLibraries({ source: "virtuoso", libraries: [] }).libraries).toEqual([]);
+  });
+  it("parses bounded note pages separately from per-cell history", () => {
+    expect(parseNotePage({ notes: [], next_cursor: null })).toEqual({ notes: [], nextCursor: null });
+    const page = parseNotePage({ notes: [note], next_cursor: "a".repeat(64) });
+    expect(page.nextCursor).toBe("a".repeat(64));
+    expect(page.notes[0]).not.toHaveProperty("history");
+    expect(() => parseNotePage({ notes: [], next_cursor: "invalid" })).toThrow("cursor");
+    expect(() => parseNote({ ...note, history: undefined })).toThrow();
   });
   it.each([{}, null, { source: "bad", libraries: [] }, { source: "demo", libraries: [{}] }])("rejects malformed library responses", (value) => {
     expect(() => parseLibraries(value)).toThrow();

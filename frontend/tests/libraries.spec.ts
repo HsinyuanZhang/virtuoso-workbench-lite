@@ -33,6 +33,8 @@ test("demo library overview, note authors, history and revision conflicts", asyn
   await page.getByRole("button", { name: "Reload latest note", exact: true }).click();
   await expect(page.getByLabel("Cell note", { exact: true })).toHaveValue("Agent checked bias. One follow-up remains.");
   await expect(page.getByText("Last note author: demo-helper (agent) · Revision 2")).toBeVisible();
+  const noteList = await (await page.request.get("/api/notes?library=examples")).json() as { notes: unknown[] };
+  expect(noteList.notes[0]).not.toHaveProperty("history");
   await page.getByText(/^Revision 1 ·/).click();
   await expect(page.locator("#cell-detail pre")).toHaveText("Review bias tomorrow.");
   await page.screenshot({ path: resolve("../.artifacts/library-overview.png"), fullPage: true });
@@ -50,4 +52,29 @@ test("demo library overview, note authors, history and revision conflicts", asyn
   await expect(page.locator("#library-workspace")).toBeHidden();
   await expect(page.locator("#cell-title")).toHaveText("amplifier");
   await expect(page.locator("#cell-path")).toHaveText("examples / schematic");
+});
+
+test("note summaries follow pages, and a history error does not hide cells", async ({ page }) => {
+  const cursor = "a".repeat(64);
+  const requests: string[] = [];
+  await page.route("**/api/notes?*", async (route) => {
+    const url = new URL(route.request().url());
+    requests.push(url.search);
+    const second = url.searchParams.has("cursor");
+    await route.fulfill({ json: { notes: [{ library: "examples", cell: second ? "controller" : "amplifier",
+      revision: 1, text: second ? "Second page note" : "First page note", author: "worker", role: "agent", updated_at: null }],
+    next_cursor: second ? null : cursor } });
+  });
+  await page.route("**/api/notes/examples/controller", (route) => route.fulfill({ status: 503, json: { error: "Unavailable" } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Libraries", exact: true }).click();
+  await expect(page.locator("#cell-rows tr")).toHaveCount(3);
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toContain(`cursor=${cursor}`);
+  await page.getByLabel("Filter cells, views or notes").fill("Second page");
+  await expect(page.locator("#cell-rows tr")).toHaveCount(1);
+  await page.getByRole("button", { name: "controller", exact: true }).click();
+  await expect(page.getByText(/Could not load the cell note/)).toBeVisible();
+  await expect(page.locator("#cell-rows tr")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Save note", exact: true })).toBeDisabled();
 });
