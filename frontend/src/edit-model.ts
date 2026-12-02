@@ -20,7 +20,7 @@ function matrix(orientation: string) {
   return orientations[orientation];
 }
 
-function samePoint(left: Point, right: Point): boolean { return left[0] === right[0] && left[1] === right[1]; }
+function samePoint(left: Point, right: Point): boolean { return left.every((value, axis) => Math.abs(value - right[axis]) <= 1e-6); }
 function point(value: Point): Point {
   if (value.length !== 2 || !value.every((v) => Number.isFinite(v) && Math.abs(v) <= 1e6)) throw new Error("Invalid coordinates.");
   return value;
@@ -30,6 +30,8 @@ function route(points: Point[], maximum: number): void {
   points.forEach(point);
 }
 function transform(instance: Instance, project: (point: Point) => Point): void {
+  const raw = project;
+  project = (point) => raw(point).map((value) => Math.round(value * 1e6) / 1e6) as Point;
   if (instance.bbox.length === 2) {
     const [a, b] = instance.bbox;
     const corners = [a, b, [a[0], b[1]] as Point, [b[0], a[1]] as Point].map(project);

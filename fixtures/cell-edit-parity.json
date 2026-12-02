@@ -7,7 +7,10 @@
   "changes": [
     {"op": "move-instance", "instance": "I0", "from_xy": [1, 2], "to_xy": [3, 4]},
     {"op": "set-orientation", "instance": "I0", "from_orientation": "R0", "to_orientation": "R90"},
-    {"op": "flip-horizontal", "instance": "I0", "from_orientation": "R90", "to_orientation": "MXR90"}
+    {"op": "flip-horizontal", "instance": "I0", "from_orientation": "R90", "to_orientation": "MXR90"},
+    {"op": "move-instance", "instance": "I0", "from_xy": [4, 4], "to_xy": [8.94, 4]},
+    {"op": "move-instance", "instance": "I0", "from_xy": [8.94, 4], "to_xy": [9, 4]},
+    {"op": "move-instance", "instance": "I0", "from_xy": [8.999999999999998, 4], "to_xy": [4, 4]}
   ],
   "expected": [{"name": "I0", "xy": [4, 4], "orientation": "MXR90", "bbox": [[2, 3], [5, 7]], "terminals": [{"name": "A", "net": "N", "xy": [4, 5], "source_pin_anchors": [[4, 5], [5, 5]]}]}]
 }

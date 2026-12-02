@@ -110,6 +110,8 @@ def route(value: Any, maximum: int = 16) -> list[list[float]]:
 
 
 def transform_instance(selected: dict[str, Any], transform: Callable[[list[float]], list[float]]) -> None:
+    raw = transform
+    transform = lambda point: [round(value, 6) for value in raw(point)]
     bbox = selected.get("bbox", [])
     if len(bbox) == 2:
         corners = [transform([x, y]) for x in (bbox[0][0], bbox[1][0]) for y in (bbox[0][1], bbox[1][1])]
@@ -287,9 +289,10 @@ def apply_changes(
             obj(change, ("op", "instance", "from_xy", "to_xy"))
             selected = instance("instance")
             start_xy, end_xy = point(change["from_xy"]), point(change["to_xy"])
-            if start_xy != selected.get("xy"):
+            current_xy = selected.get("xy")
+            if current_xy is None or any(abs(start_xy[a] - current_xy[a]) > 1e-6 for a in (0, 1)):
                 raise RequestError("The move must match the current instance position.")
-            delta = [end_xy[a] - start_xy[a] for a in (0, 1)]
+            delta = [end_xy[a] - current_xy[a] for a in (0, 1)]
             transform_instance(selected, lambda p: [p[a] + delta[a] for a in (0, 1)])
         elif operation == "set-orientation":
             obj(change, ("op", "instance", "from_orientation", "to_orientation"))
