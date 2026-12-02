@@ -56,7 +56,7 @@ export class EditSession {
       try {
         const response = await fetch(this.path + (!changes.length ? `?revision=${this.revision}` : ""), {
           method: changes.length ? "PUT" : "DELETE", headers: { "Content-Type": "application/json" },
-          ...(changes.length ? { body: JSON.stringify({ expected_revision: this.revision, base_revision: this.base, view: this.snapshot.view, changes, author: "human" }) } : {}),
+          ...(changes.length ? { body: JSON.stringify({ source: this.snapshot.source, expected_revision: this.revision, base_revision: this.base, view: this.snapshot.view, changes, author: "human" }) } : {}),
         });
         if (response.status === 409) this.conflict = true;
         const value = parseResponse(response.status, await response.json()) as unknown as Response;

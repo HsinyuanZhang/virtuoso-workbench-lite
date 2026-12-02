@@ -21,6 +21,35 @@ def body(snapshot, expected=0):
     }
 
 
+def test_demo_edit_and_request_on_bridge_server_use_demo_validation(http_server, demo):
+    from urllib.parse import quote
+
+    http_server.bridge_configured = True
+    http_server.read_live = lambda *args: pytest.fail("Demo must not read live cells")
+    http_server.read_master = lambda *args: pytest.fail("Demo must not query live masters")
+    headers = {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{http_server.server_port}"}
+    changes = [
+        {
+            "op": "add-instance",
+            "name": "INEW",
+            "library": "examples",
+            "cell": "amplifier",
+            "view": "symbol",
+            "parameters": {},
+        }
+    ]
+    target = "/api/edits/examples/" + quote(demo["cell"])
+    payload = {**body(demo), "source": "demo", "changes": changes}
+    assert request(http_server, "PUT", target, json.dumps(payload), headers)[0] == 200
+    payload = {
+        "target": {key: demo[key] for key in ("source", "library", "cell", "view")},
+        "revision": server.revision(demo),
+        "title": "Demo only",
+        "changes": changes,
+    }
+    assert request(http_server, "POST", "/api/requests", json.dumps(payload), headers)[0] == 201
+
+
 @pytest.fixture
 def snapshot(demo):
     return {**demo, "cell": "amp"}

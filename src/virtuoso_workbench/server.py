@@ -438,16 +438,22 @@ class WorkbenchServer(ThreadingHTTPServer):
         self.inventory_lock = Lock()
         super().__init__(*args, **kwargs)
 
-    def edit_store(self) -> EditStore:
+    def edit_store(self, source: str | None = None) -> EditStore:
         from .edits import EditStore
         from .libraries import read_demo_snapshot
 
         def snapshot(library: str, cell: str) -> dict[str, Any]:
-            if self.bridge_configured:
+            if source == "virtuoso" or (source is None and self.bridge_configured):
                 return self.read_live(library, cell)
             return read_demo_snapshot(self.demo, library, cell)
 
-        return EditStore(self.state_dir / "edits", snapshot, getattr(self, "read_master", None))
+        if source == "demo":
+            from .cli import read_master_terminals
+
+            master_reader = lambda change: read_master_terminals(change, None, 65432)
+        else:
+            master_reader = getattr(self, "read_master", None)
+        return EditStore(self.state_dir / "edits", snapshot, master_reader)
 
     def cached_symbols(self, payload: Any) -> dict[str, Any]:
         from .symbol_cache import SymbolCache
@@ -485,7 +491,7 @@ class WorkbenchServer(ThreadingHTTPServer):
 
         return NoteStore(self.notes_dir if self.notes_dir is not None else self.state_dir / "notes")
 
-    def request_store(self) -> RequestStore:
+    def request_store(self, source: str | None = None) -> RequestStore:
         from .libraries import read_demo_snapshot
         from .requests import RequestError, RequestStore
 
@@ -499,7 +505,13 @@ class WorkbenchServer(ThreadingHTTPServer):
                     raise
             return self.read_live(target["library"], target["cell"])
 
-        return RequestStore(self.state_dir, snapshot, getattr(self, "read_master", None))
+        if source == "demo":
+            from .cli import read_master_terminals
+
+            master_reader = lambda change: read_master_terminals(change, None, 65432)
+        else:
+            master_reader = getattr(self, "read_master", None)
+        return RequestStore(self.state_dir, snapshot, master_reader)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -640,7 +652,10 @@ class Handler(BaseHTTPRequestHandler):
                     ),
                 }
             )
-        return self.send_json({"ok": True, "request": store.create(payload)}, HTTPStatus.CREATED)
+        source = payload.get("target", {}).get("source") if isinstance(payload.get("target"), dict) else None
+        return self.send_json(
+            {"ok": True, "request": self.server.request_store(source).create(payload)}, HTTPStatus.CREATED
+        )
 
     def edit_route(self, library: str, cell: str, query: str) -> None:
         from .requests import RequestError
@@ -664,7 +679,12 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError("Invalid content length.") from None
         if not 1 <= length <= 65536 or self.headers.get_content_type() != "application/json":
             raise RequestError("Send a JSON edit of at most 65536 bytes.")
-        return self.send_json(store.save(library, cell, json.loads(self.rfile.read(length))))
+        payload = json.loads(self.rfile.read(length))
+        if isinstance(payload, dict) and "source" in payload:
+            if payload["source"] not in ("demo", "virtuoso"):
+                raise RequestError("Invalid edit source.")
+            store = self.server.edit_store(payload["source"])
+        return self.send_json(store.save(library, cell, payload))
 
     def dispatch(self) -> None:
         from .requests import RequestError

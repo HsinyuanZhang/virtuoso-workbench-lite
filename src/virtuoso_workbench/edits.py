@@ -118,7 +118,7 @@ class EditStore:
             Path(filename).unlink(missing_ok=True)
 
     def save(self, library: str, cell: str, payload: Any) -> dict[str, Any]:
-        obj(payload, ("expected_revision", "base_revision", "view", "changes", "author"))
+        obj(payload, ("expected_revision", "base_revision", "view", "changes", "author"), ("source",))
         expected = payload["expected_revision"]
         if type(expected) is not int or expected < 0:
             raise RequestError("Expected revision must be a nonnegative integer.")
