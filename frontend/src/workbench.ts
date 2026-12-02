@@ -904,6 +904,7 @@ canvas.addEventListener("pointerup", (event) => {
   if (!drag || drag.moved) return;
   const rect = canvas.getBoundingClientRect();
   const hit = hitTest(event.clientX - rect.left, event.clientY - rect.top);
+  cursor = snap([(event.clientX - rect.left - state.view.x) / state.view.scale, (state.view.y - event.clientY + rect.top) / state.view.scale]);
   try {
     if (placement) { commit([...draft, { ...placement, xy: cursor }]); setTool("Select"); return; }
     if (moving) {

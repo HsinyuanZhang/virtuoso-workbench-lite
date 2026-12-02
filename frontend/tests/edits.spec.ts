@@ -8,6 +8,27 @@ import { clearDemoEdit } from "./edit-helpers";
 const editPath = "/api/edits/examples/Differential%20pair";
 test.beforeEach(async ({ request }) => { await clearDemoEdit(request); });
 
+test("tap-only move and placement use the release location without a pointermove", async ({ page }) => {
+  const snapshot = await ready(page), canvas = page.locator("#schematic");
+  await canvas.focus(); await page.keyboard.press("m");
+  await canvas.click({ position: await pixel(page, snapshot, [-4, -1]) });
+  const tap = async (point: Point) => {
+    const position = await pixel(page, snapshot, point), box = await canvas.boundingBox();
+    if (!box) throw new Error("No canvas");
+    const event = { clientX: box.x + position.x, clientY: box.y + position.y, pointerId: 31, button: 0 };
+    await canvas.dispatchEvent("pointerdown", event);
+    await canvas.dispatchEvent("pointerup", event);
+  };
+  await tap([-1, 1]);
+  await expect(page.locator("#draft-changes")).toContainText("Move MN1 (-4, -1) → (-1, 1)");
+  await page.locator("#tool-add").click();
+  await expect(page.locator("#picker-view")).toHaveValue("symbol");
+  await page.locator("#picker-ok").click();
+  await expect(page.locator("#add-instance-dialog")).not.toBeVisible();
+  await tap([2, 3]);
+  await expect(page.locator("#draft-changes")).toContainText("at (2, 3) R0");
+});
+
 async function ready(page: Page): Promise<Snapshot> {
   await page.goto("/");
   await expect(page.locator("#edit-save-status")).toContainText("Saved rev");
