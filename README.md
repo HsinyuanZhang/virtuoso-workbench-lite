@@ -24,6 +24,67 @@ The demo leaves `MN2` at `R0` even though its snapshot terminal coordinates are 
 
 ## Browser workflow
 
+### Library overview and cell notes
+
+Use **Libraries** to browse the live `ddGetLibList()` from `cds.lib`, or the
+bundled synthetic library set when no Bridge endpoint is configured. Project
+libraries and collapsed **Reference (PDK / Cadence)** libraries are separate.
+This is a read-only OA inventory; no OA view is opened for editing or saved.
+
+```bash
+vwb serve --bridge-docker eda-container \
+  --reference-root /container/pdk --reference-root /container/cadence \
+  --notes-dir /local/workbench-notes
+```
+
+`--reference-root` is repeatable and uses absolute container paths. An exact
+path or a child directory matches; a sibling with a similar prefix does not.
+Without explicit roots, paths containing `/tools.lnx86/dfII/` or `/tools/dfII/`
+are reference libraries. Explicit roots replace this default. This is a display
+classification, not an access-control or provenance check. Custom libraries can
+also live below an EDA install mount. No library is editable through this UI.
+
+Select a library and filter its cells by name, view, note text or note author.
+Cells sort by newest view modification time; unknown times sort last. The table
+shows at most 1000 matching rows; use the filter for larger libraries. Select a
+cell for view details and notes, or **Open schematic** when that view exists.
+Demo schematic cells reuse the bundled toy circuit with the selected cell name.
+Times are UTC master-file modification times, or view-directory times when no
+master exists. They are not a history of all edits. **File owner** is the UNIX
+owner reported inside Virtuoso, not the last editor. It can be `root` or an
+unmapped numeric UID. The last note author is shown separately.
+
+Notes are separate JSON files under `--notes-dir` (default `<state-dir>/notes`).
+They never change OA or `cds.lib`. Human saves use the host account name and role
+`human`; CLI saves use `--agent` / `VWB_AGENT` and role `agent`:
+
+```bash
+vwb note list --library examples
+vwb note show --library examples --cell amplifier
+vwb note set --library examples --cell amplifier --agent worker-one \
+  --message "Bias checked; review the next corner." --base-revision 0
+vwb note set --library examples --cell amplifier --agent worker-one --file note.txt
+```
+
+Use the same `--state-dir` or `--notes-dir` as the server. Missing notes have
+revision 0. Each save increments the revision and keeps up to 50 previous
+versions. Text permits 8000 characters, including empty text to clear a note.
+Supply `--base-revision` from the note you reviewed to prevent overwriting later
+changes. If omitted, the CLI reads the current revision immediately before its
+locked save. Conflicts return CLI exit 4 or HTTP 409; the browser keeps your text
+and offers an explicit reload. Notes require local POSIX `flock` and atomic
+rename, like requests. Directories are 0700; files and locks are 0600. File names
+use hashes of validated library/cell names, not raw path components.
+
+Read APIs: `GET /api/libraries`, `GET /api/libraries/<library>` and
+`GET /api/notes?library=<library>`. Save with `POST /api/notes` and
+`{library,cell,text,base_revision}`. The notes schema is
+`virtuoso-workbench/cell-note-v1`. All existing loopback Host/origin checks apply.
+Inventory limits: 2000 libraries, 10000 cells per library, 128 views per cell,
+and 8 MiB response size (the SKILL parser also bounds values). Oversized
+inventories fail rather than silently omit cells. Simulation results are not
+part of the overview.
+
 Select two instance terminals and click **Add connect**. Add parameter name/value
 rows in the instance inspector and click **Add parameters**. Repeated parameter
 edits update that instance's draft change. Remove unwanted changes from the list.
