@@ -123,3 +123,36 @@ test("selected rows keep edits and changing rows requires consent only for dirty
   await expect(page.locator("#cell-detail h2")).toHaveText("amplifier");
   expect(dialogs).toHaveLength(2);
 });
+
+test("cell notes enforce 500 code points and keep legacy notes readable", async ({ page }) => {
+  const legacy = { library: "examples", cell: "amplifier", revision: 1, text: "📝".repeat(501),
+    author: "helper", role: "agent", updated_at: null, history: [] };
+  await page.route("**/api/notes/examples/amplifier", (route) => route.fulfill({ json: { note: legacy } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Libraries", exact: true }).click();
+  await page.getByRole("button", { name: "amplifier", exact: true }).click();
+  const editor = page.getByLabel("Cell note", { exact: true });
+  const save = page.getByRole("button", { name: "Save note", exact: true });
+  await expect(editor).toHaveValue(legacy.text);
+  await expect(page.locator("#cell-note-count")).toContainText("501 / 500 characters");
+  await expect(save).toBeDisabled();
+  for (const text of ["a".repeat(501), "📝".repeat(501), "e\u0301".repeat(251)]) {
+    await editor.fill(text);
+    await expect(editor).toHaveValue(Array.from(text).slice(0, 500).join(""));
+    await expect(page.locator("#cell-note-count")).toHaveText("500 / 500 characters");
+    await expect(save).toBeEnabled();
+  }
+  let savedText = "";
+  await page.route("**/api/notes", async (route) => {
+    const payload = route.request().postDataJSON() as { text: string };
+    savedText = payload.text;
+    await route.fulfill({ json: { note: { ...legacy, text: savedText, revision: 2 } } });
+  });
+  await editor.fill("📝".repeat(500));
+  await save.click();
+  await expect(page.getByText("Note saved.", { exact: true })).toBeVisible();
+  expect(Array.from(savedText)).toHaveLength(500);
+  await editor.fill("");
+  await expect(page.locator("#cell-note-count")).toHaveText("0 / 500 characters");
+  await expect(save).toBeEnabled();
+});

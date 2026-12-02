@@ -1,4 +1,4 @@
-import { cellRows, emphasized, excerpt, formatTime, parseCells, parseLibraries, parseNote, parseNotePage, parseNotes, saveError } from "./libraries";
+import { cellRows, emphasized, excerpt, formatTime, MAX_NOTE_CHARACTERS, noteLength, parseCells, parseLibraries, parseNote, parseNotePage, parseNotes, saveError, truncateNote } from "./libraries";
 import type { CellNote, Library, LibraryCell, NoteSummary } from "./libraries";
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className = ""): HTMLElementTagNameMap[K] {
@@ -145,7 +145,8 @@ export class LibraryPanel {
     let baseRevision = note?.revision ?? 0;
     const editor = node("textarea");
     editor.id = "cell-note-editor";
-    editor.maxLength = 8000;
+    // Native maxlength counts UTF-16 code units, not code points.
+    editor.maxLength = MAX_NOTE_CHARACTERS * 2;
     editor.rows = 7;
     editor.value = note?.text ?? "";
     let loadedText = editor.value;
@@ -155,6 +156,27 @@ export class LibraryPanel {
     const feedback = node("p", "Notes are separate from OA. File owner is not the last editor.");
     feedback.setAttribute("role", "status");
     const save = node("button", "Save note");
+    let saving = false;
+    const counter = node("p");
+    counter.id = "cell-note-count";
+    editor.setAttribute("aria-describedby", counter.id);
+    const updateCount = (): void => {
+      const length = noteLength(editor.value);
+      const oversized = length > MAX_NOTE_CHARACTERS;
+      counter.textContent = `${length} / ${MAX_NOTE_CHARACTERS} characters` + (oversized ? " · Shorten this existing note before saving." : "");
+      counter.className = oversized ? "error" : "";
+      save.disabled = editor.disabled || saving || oversized;
+    };
+    const limitInput = (): void => {
+      const limited = truncateNote(editor.value);
+      if (limited !== editor.value) editor.value = limited;
+      updateCount();
+    };
+    editor.addEventListener("input", (event) => {
+      if (event instanceof InputEvent && event.isComposing) updateCount();
+      else limitInput();
+    });
+    editor.addEventListener("compositionend", limitInput);
     const reload = node("button", "Reload latest note");
     const history = node("div");
     const author = node("p");
@@ -178,7 +200,7 @@ export class LibraryPanel {
       loadedText = latest.text;
       renderHistory(latest.revision ? latest : undefined);
       editor.disabled = false;
-      save.disabled = false;
+      updateCount();
       this.renderRows();
     };
     reload.addEventListener("click", async () => {
@@ -194,7 +216,9 @@ export class LibraryPanel {
       finally { reload.disabled = false; }
     });
     save.addEventListener("click", async () => {
-      save.disabled = true;
+      if (noteLength(editor.value) > MAX_NOTE_CHARACTERS || saving) return;
+      saving = true;
+      updateCount();
       const message = editor.value;
       try {
         const response = await fetch("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -212,7 +236,7 @@ export class LibraryPanel {
         renderHistory(saved);
         this.renderRows();
       } catch (error) { feedback.textContent = String(error); feedback.className = "error"; }
-      finally { save.disabled = false; }
+      finally { saving = false; updateCount(); }
     });
     const controls = node("div", "", "actions");
     controls.append(save, reload);
@@ -229,7 +253,7 @@ export class LibraryPanel {
       this.detail.append(open);
     }
     history.append(node("p", "Loading note history…"));
-    this.detail.append(label, editor, author, controls, feedback, history);
+    this.detail.append(label, editor, counter, author, controls, feedback, history);
     editor.disabled = true;
     save.disabled = true;
     reload.disabled = true;

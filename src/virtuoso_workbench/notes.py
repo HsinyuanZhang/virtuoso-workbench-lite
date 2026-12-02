@@ -17,6 +17,7 @@ from .requests import RequestError, conflict, name, text, timestamp
 SCHEMA = "virtuoso-workbench/cell-note-v1"
 MAX_NOTE_BYTES = 2 * 1024 * 1024
 MAX_LIST_BYTES = 8 * 1024 * 1024
+MAX_NOTE_CHARACTERS = 500
 
 
 class NoteStore:
@@ -98,7 +99,7 @@ class NoteStore:
 
     def set(self, library: str, cell: str, message: str, base_revision: int, author: str, role: str) -> dict[str, Any]:
         path = self.path(library, cell)
-        text(message, "Cell note", 8000)
+        text(message, "Cell note", MAX_NOTE_CHARACTERS)
         text(author, "Author", 128, 1)
         if role not in ("human", "agent") or type(base_revision) is not int or base_revision < 0:
             raise RequestError("Invalid note role or base revision.")

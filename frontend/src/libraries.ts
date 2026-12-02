@@ -84,9 +84,13 @@ export function cellRows(cells: LibraryCell[], notes: NoteSummary[], filter: str
   return { rows: rows.slice(0, Math.max(0, limit)), total: rows.length };
 }
 export function emphasized(view: string): boolean { return ["schematic", "symbol", "layout", "maestro"].includes(view); }
+export const MAX_NOTE_CHARACTERS = 500;
+export function noteLength(text: string): number { return Array.from(text).length; }
+export function truncateNote(text: string): string { return Array.from(text).slice(0, MAX_NOTE_CHARACTERS).join(""); }
+
 export function excerpt(text: string, limit = 90): string {
-  const line = text.replace(/\s+/g, " ").trim();
-  return line.length > limit ? line.slice(0, limit) + "…" : line;
+  const line = Array.from(text.replace(/\s+/g, " ").trim());
+  return line.length > limit ? line.slice(0, limit).join("") + "…" : line.join("");
 }
 export function saveError(status: number): string {
   return status === 409 ? "Note conflict: another author saved a newer revision. Your text is kept. Reload the latest note before saving again."
