@@ -14,6 +14,8 @@ from typing import Any, Callable, NoReturn
 
 from . import server as app
 from .checks import check_preview, connectivity_checks
+from .libraries import read_cells, read_demo_snapshot, read_libraries, reference_root
+from .notes import NoteStore
 from .requests import AGENT, HUMAN, SCHEMA, RequestError, RequestStore, obj, os_user, text
 from .symbols import SymbolPackageError, export_package, load_package, load_packages, summarize_package, write_package
 
@@ -45,6 +47,8 @@ def parser() -> Parser:
     common.add_argument("--token")
     common.add_argument("--lease", type=int)
     common.add_argument("--symbol-package", action="append", type=Path)
+    common.add_argument("--reference-root", action="append")
+    common.add_argument("--notes-dir", type=Path)
     root = Parser(description=__doc__, parents=[common])
     commands = root.add_subparsers(dest="command")
     commands.add_parser("serve", parents=[common])
@@ -89,6 +93,18 @@ def parser() -> Parser:
     export.add_argument("--force", action="store_true")
     inspect = symbol_actions.add_parser("inspect", parents=[common])
     inspect.add_argument("--file", type=Path, required=True)
+    notes = commands.add_parser("note", parents=[common])
+    note_actions = notes.add_subparsers(dest="note_action", required=True)
+    for action in ("list", "show", "set"):
+        note = note_actions.add_parser(action, parents=[common])
+        note.add_argument("--library", required=True)
+        if action != "list":
+            note.add_argument("--cell", required=True)
+        if action == "set":
+            message = note.add_mutually_exclusive_group(required=True)
+            message.add_argument("--message")
+            message.add_argument("--file", type=Path)
+            note.add_argument("--base-revision", type=int)
     return root
 
 
@@ -128,7 +144,13 @@ def read_master_terminals(change: dict[str, Any], host: str | None, port: int) -
 
 def context(
     arguments: argparse.Namespace,
-) -> tuple[dict[str, Any], Callable[[str, str], dict[str, Any]], RequestStore, tuple[bytes, ...]]:
+) -> tuple[
+    dict[str, Any],
+    Callable[[str, str], dict[str, Any]],
+    RequestStore,
+    tuple[bytes, ...],
+    Callable[[str | None], dict[str, Any]],
+]:
     host = arguments.bridge_host
     if arguments.bridge_docker:
         inspected = subprocess.check_output(
@@ -163,13 +185,23 @@ def context(
             return app.read_snapshot(library, cell, host, arguments.bridge_port)
 
     def snapshot(target: dict[str, Any]) -> dict[str, Any]:
-        return demo if target["source"] == "demo" else read_live(target["library"], target["cell"])
+        if target["source"] == "demo":
+            return read_demo_snapshot(demo, target["library"], target["cell"])
+        return read_live(target["library"], target["cell"])
 
     def master(change: dict[str, Any]) -> list[str]:
         with bridge_lock:
             return read_master_terminals(change, host, arguments.bridge_port)
 
-    return demo, read_live, RequestStore(arguments.state_dir.resolve(), snapshot, master), packages
+    def library_reader(library: str | None = None) -> dict[str, Any]:
+        with bridge_lock:
+            if library is None:
+                return read_libraries(host, arguments.bridge_port, roots)
+            return read_cells(library, host, arguments.bridge_port)
+
+    roots = [reference_root(root) for root in arguments.reference_root]
+    store = RequestStore(arguments.state_dir.resolve(), snapshot, master)
+    return demo, read_live, store, packages, library_reader
 
 
 def execute_symbols(arguments: argparse.Namespace, parse: Parser) -> None:
@@ -237,10 +269,31 @@ def import_handoff(payload: Any, store: RequestStore) -> dict[str, Any]:
 
 
 def execute(arguments: argparse.Namespace, parse: Parser) -> None:
+    if arguments.command == "note":
+        notes = NoteStore(arguments.notes_dir or arguments.state_dir.resolve() / "notes")
+        if arguments.note_action == "list":
+            emit({"ok": True, "notes": notes.list(arguments.library)})
+        elif arguments.note_action == "show":
+            emit({"ok": True, "note": notes.show(arguments.library, arguments.cell)})
+        else:
+            try:
+                message = arguments.message if arguments.message is not None else arguments.file.read_text("utf-8")
+            except FileNotFoundError:
+                raise RequestError("Input file not found.", "not-found", 3) from None
+            base = arguments.base_revision
+            if base is None:
+                base = notes.show(arguments.library, arguments.cell)["revision"]
+            emit(
+                {
+                    "ok": True,
+                    "note": notes.set(arguments.library, arguments.cell, message, base, arguments.agent, "agent"),
+                }
+            )
+        return
     if arguments.command == "symbols":
         execute_symbols(arguments, parse)
         return
-    demo, read_live, store, packages = context(arguments)
+    demo, read_live, store, packages, library_reader = context(arguments)
     if arguments.review:
         if arguments.command not in (None, "serve"):
             parse.error("--review cannot be combined with a subcommand.")
@@ -251,7 +304,11 @@ def execute(arguments: argparse.Namespace, parse: Parser) -> None:
             target = obj(plan["target"], ("source", "library", "cell", "view"))
             if target["source"] not in ("demo", "virtuoso"):
                 raise RequestError("Unsupported schematic source.")
-            snapshot = demo if target["source"] == "demo" else read_live(target["library"], target["cell"])
+            snapshot = (
+                read_demo_snapshot(demo, target["library"], target["cell"])
+                if target["source"] == "demo"
+                else read_live(target["library"], target["cell"])
+            )
             if plan["base_revision"] != app.revision(snapshot):
                 raise RequestError("The schematic changed.", "stale-revision", 6)
             operation = app.review_wire(snapshot, plan["operation"]["endpoints"])
@@ -262,6 +319,8 @@ def execute(arguments: argparse.Namespace, parse: Parser) -> None:
         with app.WorkbenchServer(("127.0.0.1", arguments.port), app.Handler) as server:
             server.demo, server.read_live, server.state_dir = demo, read_live, store.state_dir
             server.symbol_packages = packages
+            server.notes_dir = arguments.notes_dir
+            server.library_reader = library_reader
             if store.master_reader:
                 server.read_master = store.master_reader
             emit({"ok": True, "url": f"http://127.0.0.1:{server.server_port}"})
@@ -270,7 +329,11 @@ def execute(arguments: argparse.Namespace, parse: Parser) -> None:
     elif arguments.command in ("snapshot", "check"):
         if arguments.source == "virtuoso" and (not arguments.library or not arguments.cell):
             parse.error("Live snapshots need --library and --cell.")
-        snapshot = demo if arguments.source == "demo" else read_live(arguments.library, arguments.cell)
+        snapshot = (
+            read_demo_snapshot(demo, arguments.library, arguments.cell)
+            if arguments.source == "demo"
+            else read_live(arguments.library, arguments.cell)
+        )
         if arguments.command == "snapshot":
             emit(
                 {
@@ -362,6 +425,8 @@ def main() -> None:
         "bridge_host": None,
         "bridge_docker": None,
         "symbol_package": [],
+        "reference_root": [],
+        "notes_dir": None,
         "review": None,
         "token": None,
     }
