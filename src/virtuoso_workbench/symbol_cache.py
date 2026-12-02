@@ -183,12 +183,26 @@ class SymbolCache:
                 )
                 if fresh["library"]["identity"] != identity:
                     raise SymbolPackageError("Library identity changed during symbol export. Reload the schematic.")
-                cached.update({symbol["cell"]: symbol for symbol in fresh["symbols"]})
+                for symbol in fresh["symbols"]:
+                    cached.pop(symbol["cell"], None)
+                    cached[symbol["cell"]] = symbol
                 stamps.update({cell: times[cell] for cell in pending})
-                keep = list(dict.fromkeys([*cached, *cells]))
-                keep = [cell for cell in keep if cell not in cells] + cells
-                cached = {cell: cached[cell] for cell in keep[-MAX_SYMBOLS:]}
-                package = build_package(library, identity, list(cached.values()))
-                write_package(path, package, force=True)
-                atomic_json(meta, {"digest": package["digest"], "mtimes": {cell: stamps.get(cell) for cell in cached}})
-            return build_package(library, identity, [cached[cell] for cell in cells])
+                available = dict(cached)
+                while cached:
+                    try:
+                        if len(cached) > MAX_SYMBOLS:
+                            raise SymbolPackageError("Symbol cache is full.")
+                        package = build_package(library, identity, list(cached.values()))
+                        write_package(path, package, force=True)
+                        atomic_json(
+                            meta, {"digest": package["digest"], "mtimes": {cell: stamps.get(cell) for cell in cached}}
+                        )
+                        break
+                    except SymbolPackageError:
+                        cached.pop(next(iter(cached)))
+                if not cached:
+                    path.unlink(missing_ok=True)
+                    meta.unlink(missing_ok=True)
+            else:
+                available = cached
+            return build_package(library, identity, [available[cell] for cell in cells])

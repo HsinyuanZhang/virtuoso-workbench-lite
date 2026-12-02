@@ -9,6 +9,7 @@ from test_http_cli import request
 from test_symbols import _bridge_transport_output, _legacy_bridge_decoder, symbol
 
 from virtuoso_workbench import symbol_cache
+from virtuoso_workbench import symbols as symbol_module
 from virtuoso_workbench.requests import RequestError
 from virtuoso_workbench.symbol_cache import SymbolCache
 from virtuoso_workbench.symbols import build_package, library_identity, load_package
@@ -231,3 +232,22 @@ def test_freshness_query_is_read_only():
     query = symbol_cache.metadata_query("devices", ["nmos"])
     assert "fileTimeModified(path)" in query and "ddGetObj" in query
     assert "dbSave" not in query and "dbOpenCellViewByType" not in query
+
+
+@pytest.mark.parametrize("budget", ["bytes", "geometry", "text"])
+def test_budget_evicts_least_recently_exported_symbols(tmp_path, monkeypatch, budget):
+    bridge = Bridge()
+    store = cache(tmp_path, bridge)
+    store.fetch(payload("nmos"))
+    if budget == "bytes":
+        monkeypatch.setattr(symbol_module, "MAX_FILE_BYTES", (tmp_path / "devices.json").stat().st_size + 40)
+    elif budget == "geometry":
+        monkeypatch.setattr(symbol_module, "MAX_GEOMETRY_ITEMS", 10)
+    else:
+        monkeypatch.setattr(symbol_module, "MAX_TEXT_BYTES", 20)
+    result = store.fetch(payload("pmos"))
+    assert result["errors"] == []
+    assert [entry["cell"] for entry in result["packages"][0]["symbols"]] == ["pmos"]
+    assert [entry["cell"] for entry in load_package(tmp_path / "devices.json")["symbols"]] == ["pmos"]
+    before = bridge.exports
+    assert store.fetch(payload("pmos"))["errors"] == [] and bridge.exports == before
