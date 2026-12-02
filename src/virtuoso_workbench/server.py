@@ -13,12 +13,13 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from .checks import check_preview, connectivity_checks
 from .symbols import SymbolPackageError, decode_bridge_skill_output, library_identity, parse_skill_value
 
 if TYPE_CHECKING:
+    from .notes import NoteStore
     from .requests import RequestStore
 
 ROOT = Path(__file__).resolve().parent
@@ -376,7 +377,9 @@ def save_plan(
         raise WorkbenchError("Expected a target schematic.")
     target = payload["target"]
     if target.get("source") == "demo":
-        snapshot = demo
+        from .libraries import read_demo_snapshot
+
+        snapshot = read_demo_snapshot(demo, target.get("library"), target.get("cell"))
     elif target.get("source") == "virtuoso":
         snapshot = read_live(target.get("library"), target.get("cell"))
     else:
@@ -423,12 +426,34 @@ class WorkbenchServer(ThreadingHTTPServer):
     read_live: Callable[[str, str], dict[str, Any]]
     state_dir: Path
     read_master: Callable[[dict[str, Any]], list[str]]
+    notes_dir: Path | None = None
+    library_reader: Callable[[str | None], dict[str, Any]] | None = None
+
+    def library_inventory(self, library: str | None = None) -> dict[str, Any]:
+        from .libraries import read_cells, read_libraries
+
+        if self.library_reader:
+            return self.library_reader(library)
+        return read_libraries(None, 65432) if library is None else read_cells(library, None, 65432)
+
+    def note_store(self) -> NoteStore:
+        from .notes import NoteStore
+
+        return NoteStore(self.notes_dir if self.notes_dir is not None else self.state_dir / "notes")
 
     def request_store(self) -> RequestStore:
-        from .requests import RequestStore
+        from .libraries import read_demo_snapshot
+        from .requests import RequestError, RequestStore
 
         def snapshot(target: dict[str, Any]) -> dict[str, Any]:
-            return self.demo if target["source"] == "demo" else self.read_live(target["library"], target["cell"])
+            if target["source"] == "demo":
+                try:
+                    return read_demo_snapshot(self.demo, target["library"], target["cell"])
+                except RequestError as error:
+                    if error.exit_code == 3:
+                        raise RequestError("The target does not match a demo schematic.") from error
+                    raise
+            return self.read_live(target["library"], target["cell"])
 
         return RequestStore(self.state_dir, snapshot, getattr(self, "read_master", None))
 
@@ -471,6 +496,18 @@ class Handler(BaseHTTPRequestHandler):
         self.check_origin()
         target = urlsplit(self.path)
         if self.command == "GET":
+            if target.path == "/api/libraries":
+                return self.send_json(self.server.library_inventory())
+            if re.fullmatch(r"/api/libraries/[^/]+", target.path):
+                return self.send_json(self.server.library_inventory(unquote(target.path.rsplit("/", 1)[1])))
+            if target.path == "/api/notes":
+                query = parse_qs(target.query, max_num_fields=2)
+                return self.send_json(
+                    self.server.note_store().page(query.get("library", [""])[0], query.get("cursor", [None])[0])
+                )
+            if re.fullmatch(r"/api/notes/[^/]+/[^/]+", target.path):
+                library, cell = (unquote(part) for part in target.path.rsplit("/", 2)[1:])
+                return self.send_json({"note": self.server.note_store().show(library, cell)})
             if target.path == "/api/symbols":
                 return self.send_json({"packages": [json.loads(package) for package in self.server.symbol_packages]})
             if target.path == "/api/requests":
@@ -483,7 +520,12 @@ class Handler(BaseHTTPRequestHandler):
                 filename, content_type = self.STATIC[target.path]
                 return self.send(HTTPStatus.OK, (ROOT / "static" / filename).read_bytes(), content_type)
             if target.path == "/api/demo":
-                snapshot = self.server.demo
+                from .libraries import read_demo_snapshot
+
+                query = parse_qs(target.query, max_num_fields=2)
+                snapshot = read_demo_snapshot(
+                    self.server.demo, query.get("library", [None])[0], query.get("cell", [None])[0]
+                )
             elif target.path == "/api/schematic":
                 query = parse_qs(target.query, max_num_fields=4)
                 snapshot = self.server.read_live(query.get("library", [""])[0], query.get("cell", [""])[0])
@@ -491,17 +533,26 @@ class Handler(BaseHTTPRequestHandler):
                 raise WorkbenchError("Page not found.", HTTPStatus.NOT_FOUND)
             return self.send_json({**snapshot, "revision": revision(snapshot), "checks": connectivity_checks(snapshot)})
         action = re.fullmatch(r"/api/requests/([^/]+)/(submit|cancel|approve|revise|reject|accept)", target.path)
-        if target.path not in ("/api/requests", "/api/check") and not action:
+        if target.path not in ("/api/requests", "/api/check", "/api/notes") and not action:
             raise WorkbenchError("Page not found.", HTTPStatus.NOT_FOUND)
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             raise WorkbenchError("Invalid content length.") from None
-        if not (0 if action else 1) <= length <= (8192 if action else 65536):
+        maximum = 131072 if target.path == "/api/notes" else (8192 if action else 65536)
+        if not (0 if action else 1) <= length <= maximum:
             raise WorkbenchError("Request size is outside the supported range.")
         if length and self.headers.get_content_type() != "application/json":
             raise WorkbenchError("Send a JSON request.")
         payload = json.loads(self.rfile.read(length)) if length else {}
+        if target.path == "/api/notes":
+            from .requests import obj, os_user
+
+            obj(payload, ("library", "cell", "text", "base_revision"))
+            note = self.server.note_store().set(
+                payload["library"], payload["cell"], payload["text"], payload["base_revision"], os_user(), "human"
+            )
+            return self.send_json({"ok": True, "note": note})
         store = self.server.request_store()
         if target.path == "/api/check":
             from .requests import RequestError, name, obj

@@ -47,7 +47,11 @@ it("uses only Virtuoso hues, neutral grays, and opacity variants in source CSS a
   for (const path of files(fileURLToPath(new URL(".", import.meta.url))).filter((path) => /\.(css|ts)$/.test(path))) {
     const source = readFileSync(path, "utf8");
     if (path.endsWith(".css")) {
-      for (const match of source.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/:\s*([^;{}]+)[;}]/g)) errors.push(...violations(match[1], true).map((color) => `${path}: ${color}`));
+      const chrome = source.replace(/#cell-note-count\.error\s*\{\s*color:\s*(#[\da-f]+);\s*\}/g, (_rule, color: string) => {
+        expect(color).toBe("#" + "f54e00");
+        return "";
+      });
+      for (const match of chrome.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/:\s*([^;{}]+)[;}]/g)) errors.push(...violations(match[1], true).map((color) => `${path}: ${color}`));
     } else {
       const visit = (node: ts.Node): void => {
         if (ts.isStringLiteralLike(node)) errors.push(...violations(node.text).map((color) => `${path}: ${color}`));

@@ -10,9 +10,44 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/"><span class="mark" aria-hidden="true">⏐</span>Circuit Workbench</a>
+    <nav class="view-switch" aria-label="Workbench view">
+      <button id="show-libraries" type="button" aria-pressed="false">Libraries</button>
+      <button id="show-schematic" type="button" aria-pressed="true">Schematic</button>
+    </nav>
     <span id="source" class="source"><i></i> Demo</span>
   </header>
-  <main class="workspace">
+  <section id="library-workspace" class="library-workspace" aria-label="Library overview" hidden>
+    <aside class="panel library-navigation" aria-label="Library navigation">
+      <h2>Project libraries</h2>
+      <div id="project-libraries" class="library-buttons"></div>
+      <details>
+        <summary>Reference (PDK / Cadence)</summary>
+        <div id="reference-libraries" class="library-buttons"></div>
+      </details>
+      <p>Classification is for display only. All OA access is read only.</p>
+      <button id="library-retry" type="button">Refresh libraries</button>
+    </aside>
+    <section class="library-main" aria-label="Library cells">
+      <header class="library-heading">
+        <p id="library-source">Libraries · OA read only</p>
+        <h1 id="library-title">Library overview</h1>
+        <p id="library-path" class="master"></p>
+        <label for="cell-filter">Filter cells, views or notes</label>
+        <input id="cell-filter" type="search" placeholder="Find a cell">
+        <p id="library-status" role="status"></p>
+      </header>
+      <div class="cell-table-scroll">
+        <table class="cell-table">
+          <thead><tr><th>Cell</th><th>Views</th><th>Last modified</th><th>File owner</th><th>Note</th><th>Note author</th></tr></thead>
+          <tbody id="cell-rows"></tbody>
+        </table>
+      </div>
+    </section>
+    <aside id="cell-detail" class="panel cell-detail" aria-label="Cell details">
+      <p>Select a cell to inspect its views and notes.</p>
+    </aside>
+  </section>
+  <main id="schematic-workspace" class="workspace">
     <aside class="left panel" aria-label="Schematic navigation">
       <form id="open-form" class="section">
         <h2>Open schematic</h2>

@@ -219,6 +219,23 @@ vwb agent result req-0123456789ab --agent worker-one --token "$TOKEN" --file res
 ```
 
 10. Wait for human acceptance.
+Update the cell note after you complete work on a request.
+Use the same state root or notes directory as the server.
+Read the current note and pass its revision to avoid replacing a later update.
+Record what changed and what remains to check. Do not call the file owner the
+last editor. Notes do not edit OA and do not replace the result or acceptance.
+
+```bash
+vwb note show --library scratch --cell amplifier
+vwb note set --library scratch --cell amplifier --agent worker-one \
+  --base-revision 0 --message "Approved work complete. Review the remaining corner."
+```
+
+Use the revision from show instead of 0 for an existing note.
+Use --file note.txt to read plain text from a file. Cell notes permit 500 Unicode code points
+and keep 50 previous versions. A conflict exits with code 4; read the latest
+note before retrying. File ownership and note authorship are separate fields.
+
 The result moves to result-pending.
 Human acceptance moves it to completed.
 A human revision requires a new plan and approval.
