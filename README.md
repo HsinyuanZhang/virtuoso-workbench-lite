@@ -71,8 +71,9 @@ vwb note set --library examples --cell amplifier --agent worker-one --file note.
 Use the same `--state-dir` or `--notes-dir` as the server. Missing notes have
 revision 0. Each save increments the revision and keeps up to 50 previous
 versions. Text permits 500 Unicode code points, including empty text to clear a
-note. The browser counts and limits input by code point, including emoji;
-CLI and HTTP reject oversized text rather than truncate it. Existing longer
+note. The browser counts code points, including emoji, and disables Save above
+the limit without truncating input. CLI and HTTP also reject oversized text
+rather than truncate it. Existing longer
 notes and history remain readable; shorten a longer note before saving it.
 Supply `--base-revision` from the note you reviewed to prevent overwriting later
 changes. If omitted, the CLI reads the current revision immediately before its

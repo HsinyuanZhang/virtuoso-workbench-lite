@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellRows, emphasized, excerpt, formatTime, MAX_NOTE_CHARACTERS, noteLength, parseCells, parseLibraries, parseNote, parseNotePage, parseNotes, saveError, truncateNote } from "./libraries";
+import { cellRows, emphasized, excerpt, formatTime, MAX_NOTE_CHARACTERS, noteLength, parseCells, parseLibraries, parseNote, parseNotePage, parseNotes, saveError } from "./libraries";
 import type { CellNote, LibraryCell } from "./libraries";
 
 const cells: LibraryCell[] = [
@@ -41,14 +41,12 @@ describe("library metadata", () => {
   });
 });
 describe("cell presentation", () => {
-  it("counts and truncates note text and excerpts by Unicode code point", () => {
+  it("counts notes and truncates table excerpts by Unicode code point", () => {
     expect(MAX_NOTE_CHARACTERS).toBe(500);
     expect(noteLength("")).toBe(0);
-    expect(truncateNote("")).toBe("");
     for (const text of ["a".repeat(500), "📝".repeat(500), "e\u0301".repeat(250)]) {
       expect(noteLength(text)).toBe(500);
-      expect(truncateNote(text)).toBe(text);
-      expect(truncateNote(text + "📝")).toBe(text);
+      expect(noteLength(text + "📝")).toBe(501);
     }
     expect(excerpt("📝📝x", 2)).toBe("📝📝…");
   });
