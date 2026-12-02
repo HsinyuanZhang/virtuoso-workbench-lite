@@ -43,6 +43,7 @@ export class LibraryPanel {
   private generation = 0;
   private selectionGeneration = 0;
   private selected: string | null = null;
+  private noteDirty: () => boolean = () => false;
   private readonly status = document.getElementById("library-status")!;
   private readonly detail = document.getElementById("cell-detail")!;
   private readonly filter = document.getElementById("cell-filter") as HTMLInputElement;
@@ -87,6 +88,8 @@ export class LibraryPanel {
   }
 
   private async selectLibrary(library: Library): Promise<void> {
+    if (!this.confirmDiscard()) return;
+    this.noteDirty = () => false;
     const generation = ++this.generation;
     this.library = library;
     this.cells = [];
@@ -132,7 +135,7 @@ export class LibraryPanel {
   }
 
   private selectCell(cell: LibraryCell): void {
-    if (!this.library) return;
+    if (!this.library || this.selected === cell.name || !this.confirmDiscard()) return;
     this.selected = cell.name;
     const selectionGeneration = ++this.selectionGeneration;
     this.renderRows();
@@ -145,6 +148,8 @@ export class LibraryPanel {
     editor.maxLength = 8000;
     editor.rows = 7;
     editor.value = note?.text ?? "";
+    let loadedText = editor.value;
+    this.noteDirty = () => editor.value !== loadedText;
     const label = node("label", "Cell note");
     label.htmlFor = editor.id;
     const feedback = node("p", "Notes are separate from OA. File owner is not the last editor.");
@@ -170,6 +175,7 @@ export class LibraryPanel {
       this.notes = [...this.notes.filter((entry) => entry.cell !== cell.name), ...parseNotes({ notes: [latest] })];
       baseRevision = latest.revision;
       editor.value = latest.text;
+      loadedText = latest.text;
       renderHistory(latest.revision ? latest : undefined);
       editor.disabled = false;
       save.disabled = false;
@@ -199,6 +205,7 @@ export class LibraryPanel {
         const saved = parseNote(raw.note);
         if (!current()) return;
         baseRevision = saved.revision;
+        loadedText = saved.text;
         this.notes = [...this.notes.filter((entry) => entry.cell !== cell.name), ...parseNotes({ notes: [saved] })];
         feedback.textContent = editor.value === message ? "Note saved." : "Note saved. Newer text in the editor is not saved yet.";
         feedback.className = "";
@@ -229,5 +236,9 @@ export class LibraryPanel {
     void loadNote().catch((error: unknown) => {
       if (current()) feedback.textContent = `Could not load the cell note: ${String(error)}`;
     }).finally(() => { reload.disabled = false; });
+  }
+
+  private confirmDiscard(): boolean {
+    return !this.noteDirty() || confirm("Discard unsaved changes to this cell note?");
   }
 }

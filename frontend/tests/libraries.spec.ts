@@ -78,3 +78,48 @@ test("note summaries follow pages, and a history error does not hide cells", asy
   await expect(page.locator("#cell-rows tr")).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Save note", exact: true })).toBeDisabled();
 });
+
+test("selected rows keep edits and changing rows requires consent only for dirty notes", async ({ page }) => {
+  const dialogs: string[] = [];
+  let discard = false;
+  page.on("dialog", async (dialog) => {
+    dialogs.push(dialog.message());
+    if (discard) await dialog.accept();
+    else await dialog.dismiss();
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Libraries", exact: true }).click();
+  const controller = page.getByRole("button", { name: "controller", exact: true });
+  const amplifier = page.getByRole("button", { name: "amplifier", exact: true });
+  const editor = page.getByLabel("Cell note", { exact: true });
+  await controller.click();
+  await editor.fill("Unsaved follow-up.");
+  await controller.click();
+  await expect(editor).toHaveValue("Unsaved follow-up.");
+  await page.locator("#cell-rows tr[aria-selected=true] td").nth(1).click();
+  await expect(editor).toHaveValue("Unsaved follow-up.");
+  expect(dialogs).toHaveLength(0);
+  await amplifier.click();
+  await expect(page.locator("#cell-detail h2")).toHaveText("controller");
+  await expect(editor).toHaveValue("Unsaved follow-up.");
+  expect(dialogs).toEqual(["Discard unsaved changes to this cell note?"]);
+  discard = true;
+  await amplifier.click();
+  await expect(page.locator("#cell-detail h2")).toHaveText("amplifier");
+  await expect(editor).toBeEnabled();
+  expect(dialogs).toHaveLength(2);
+  await controller.click();
+  await editor.fill("Saved follow-up.");
+  await page.getByRole("button", { name: "Save note", exact: true }).click();
+  await expect(page.getByText("Note saved.", { exact: true })).toBeVisible();
+  await amplifier.click();
+  await expect(editor).toBeEnabled();
+  expect(dialogs).toHaveLength(2);
+  await controller.click();
+  await expect(editor).toHaveValue("Saved follow-up.");
+  await editor.fill("Temporary edit");
+  await editor.fill("Saved follow-up.");
+  await amplifier.click();
+  await expect(page.locator("#cell-detail h2")).toHaveText("amplifier");
+  expect(dialogs).toHaveLength(2);
+});
