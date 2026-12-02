@@ -130,6 +130,7 @@ canvas.port { cursor: crosshair; }
 .check-list li, #endpoints li { padding: 4px 0; font-size: 12px; overflow-wrap: anywhere; }
 .checkout, .warning { color: var(--white); }
 .error { color: var(--red); }
+#cell-note-count.error { color: #f54e00; }
 #net-details { margin: 8px 0; }
 #net-details p, #endpoints li { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
 #wire-effect { color: var(--accent); margin-top: 6px; }

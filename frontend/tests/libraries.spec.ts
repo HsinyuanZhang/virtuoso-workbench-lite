@@ -124,8 +124,8 @@ test("selected rows keep edits and changing rows requires consent only for dirty
   expect(dialogs).toHaveLength(2);
 });
 
-test("cell notes enforce 500 code points and keep legacy notes readable", async ({ page }) => {
-  const legacy = { library: "examples", cell: "amplifier", revision: 1, text: "📝".repeat(501),
+test("cell notes keep oversized edits intact and block Save above 500 code points", async ({ page }) => {
+  const legacy = { library: "examples", cell: "amplifier", revision: 1, text: "📝".repeat(650) + "TAIL",
     author: "helper", role: "agent", updated_at: null, history: [] };
   await page.route("**/api/notes/examples/amplifier", (route) => route.fulfill({ json: { note: legacy } }));
   await page.goto("/");
@@ -134,13 +134,21 @@ test("cell notes enforce 500 code points and keep legacy notes readable", async 
   const editor = page.getByLabel("Cell note", { exact: true });
   const save = page.getByRole("button", { name: "Save note", exact: true });
   await expect(editor).toHaveValue(legacy.text);
-  await expect(page.locator("#cell-note-count")).toContainText("501 / 500 characters");
+  await expect(page.locator("#cell-note-count")).toContainText("654 / 500 characters");
+  await expect(editor).not.toHaveAttribute("maxlength", /.+/);
   await expect(save).toBeDisabled();
+  await editor.press("ControlOrMeta+End");
+  await editor.press("Backspace");
+  await expect(editor).toHaveValue(legacy.text.slice(0, -1));
+  await expect(page.locator("#cell-note-count")).toContainText("653 / 500 characters");
+  await expect(page.locator("#cell-note-count")).toHaveCSS("color", "rgb(245, 78, 0)");
+  await expect(save).toBeDisabled();
+  await page.screenshot({ path: resolve("../.artifacts/note-limit-preserved.png"), fullPage: true });
   for (const text of ["a".repeat(501), "📝".repeat(501), "e\u0301".repeat(251)]) {
     await editor.fill(text);
-    await expect(editor).toHaveValue(Array.from(text).slice(0, 500).join(""));
-    await expect(page.locator("#cell-note-count")).toHaveText("500 / 500 characters");
-    await expect(save).toBeEnabled();
+    await expect(editor).toHaveValue(text);
+    await expect(page.locator("#cell-note-count")).toContainText(`${Array.from(text).length} / 500 characters`);
+    await expect(save).toBeDisabled();
   }
   let savedText = "";
   await page.route("**/api/notes", async (route) => {

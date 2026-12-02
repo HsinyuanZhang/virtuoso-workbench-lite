@@ -1,4 +1,4 @@
-import { cellRows, emphasized, excerpt, formatTime, MAX_NOTE_CHARACTERS, noteLength, parseCells, parseLibraries, parseNote, parseNotePage, parseNotes, saveError, truncateNote } from "./libraries";
+import { cellRows, emphasized, excerpt, formatTime, MAX_NOTE_CHARACTERS, noteLength, parseCells, parseLibraries, parseNote, parseNotePage, parseNotes, saveError } from "./libraries";
 import type { CellNote, Library, LibraryCell, NoteSummary } from "./libraries";
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className = ""): HTMLElementTagNameMap[K] {
@@ -145,8 +145,6 @@ export class LibraryPanel {
     let baseRevision = note?.revision ?? 0;
     const editor = node("textarea");
     editor.id = "cell-note-editor";
-    // Native maxlength counts UTF-16 code units, not code points.
-    editor.maxLength = MAX_NOTE_CHARACTERS * 2;
     editor.rows = 7;
     editor.value = note?.text ?? "";
     let loadedText = editor.value;
@@ -163,20 +161,11 @@ export class LibraryPanel {
     const updateCount = (): void => {
       const length = noteLength(editor.value);
       const oversized = length > MAX_NOTE_CHARACTERS;
-      counter.textContent = `${length} / ${MAX_NOTE_CHARACTERS} characters` + (oversized ? " · Shorten this existing note before saving." : "");
+      counter.textContent = `${length} / ${MAX_NOTE_CHARACTERS} characters` + (oversized ? " · Shorten this note before saving." : "");
       counter.className = oversized ? "error" : "";
       save.disabled = editor.disabled || saving || oversized;
     };
-    const limitInput = (): void => {
-      const limited = truncateNote(editor.value);
-      if (limited !== editor.value) editor.value = limited;
-      updateCount();
-    };
-    editor.addEventListener("input", (event) => {
-      if (event instanceof InputEvent && event.isComposing) updateCount();
-      else limitInput();
-    });
-    editor.addEventListener("compositionend", limitInput);
+    editor.addEventListener("input", updateCount);
     const reload = node("button", "Reload latest note");
     const history = node("div");
     const author = node("p");
