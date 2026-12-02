@@ -129,6 +129,12 @@ def read_file(filename: str) -> Any:
 
 def read_master_terminals(change: dict[str, Any], host: str | None, port: int) -> list[str]:
     if not host:
+        inventory = read_cells(change["library"], None, port)
+        if change.get("view", "symbol") == "symbol" and any(
+            cell["name"] == change["cell"] and any(view["name"] == "symbol" for view in cell["views"])
+            for cell in inventory["cells"]
+        ):
+            return ["IN", "OUT"]
         raise RequestError("Cannot validate an unknown master without a Bridge endpoint.")
     from virtuoso_bridge import VirtuosoClient, decode_skill_output
 

@@ -216,3 +216,20 @@ def test_failed_inventory_reads_are_not_cached(http_server):
     assert request(http_server, "GET", "/api/libraries")[0] == 502
     assert request(http_server, "GET", "/api/libraries")[0] == 502
     assert calls == [None, None]
+
+
+def test_default_demo_cell_name_is_safe_for_edit_storage(tmp_path, demo):
+    saved = EditStore(tmp_path / "edits", lambda library, cell: demo)
+    result = saved.save(demo["library"], demo["cell"], body(demo))
+    assert result["revision"] == 1
+    assert saved.path(demo["library"], demo["cell"]).name == "Differential pair.json"
+    assert saved.show(demo["library"], demo["cell"])["edit"] == result["edit"]
+
+
+def test_demo_picker_master_terminals():
+    assert cli.read_master_terminals({"library": "examples", "cell": "amplifier", "view": "symbol"}, None, 65432) == [
+        "IN",
+        "OUT",
+    ]
+    with pytest.raises(RequestError):
+        cli.read_master_terminals({"library": "examples", "cell": "layout_only", "view": "symbol"}, None, 65432)

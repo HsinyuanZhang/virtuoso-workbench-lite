@@ -617,7 +617,7 @@ class Handler(BaseHTTPRequestHandler):
         if target.path == "/api/check":
             from .requests import RequestError, name, obj
 
-            obj(payload, ("target", "revision", "changes"))
+            obj(payload, ("target", "revision", "changes"), ("derived",))
             checked_target = obj(payload["target"], ("source", "library", "cell", "view"))
             if checked_target["source"] not in ("demo", "virtuoso"):
                 raise RequestError("Unknown schematic source.")

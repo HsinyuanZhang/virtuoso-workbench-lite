@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import tempfile
 import time
 from contextlib import contextmanager
@@ -30,9 +31,10 @@ class EditStore:
         self.directory, self.snapshot_reader, self.master_reader = directory, snapshot_reader, master_reader
 
     def path(self, library: str, cell: str) -> Path:
-        for value in (library, cell):
-            if name(value) in (".", ".."):
-                raise RequestError("Invalid cell edit path.")
+        if name(library) in (".", ".."):
+            raise RequestError("Invalid cell edit path.")
+        if not isinstance(cell, str) or not re.fullmatch(r"[A-Za-z0-9_. -]{1,128}", cell) or cell in (".", ".."):
+            raise RequestError("Invalid cell edit path.")
         if self.directory.is_symlink() or (self.directory / library).is_symlink():
             raise RuntimeError("Cell edit directories must not be symlinks.")
         return self.directory / library / (cell + ".json")

@@ -25,6 +25,57 @@ def schematic(terminals=(), pins=(), wires=()):
     }
 
 
+def test_derived_preview_geometry_and_bounds(demo):
+    changes = [{"op": "set-orientation", "instance": "MN1", "from_orientation": "R0", "to_orientation": "R90"}]
+    _, derived = apply_changes(changes, demo, preview=True)
+    payload = {
+        "target": {key: demo[key] for key in ("source", "library", "cell", "view")},
+        "revision": app.revision(demo),
+        "changes": changes,
+        "derived": derived,
+    }
+    assert check_preview(payload, demo)["checks"] == connectivity_checks(derived)
+    for field, value in [
+        ("library", "other"),
+        ("instances", []),
+        ("wires", [{"net": "N", "points": [[0, 0], [float("inf"), 1]]}]),
+    ]:
+        invalid = copy.deepcopy(payload)
+        invalid["derived"][field] = value
+        with pytest.raises(RequestError):
+            check_preview(invalid, demo)
+    invalid = copy.deepcopy(payload)
+    invalid["derived"]["instances"][0]["orientation"] = "MY"
+    with pytest.raises(RequestError):
+        check_preview(invalid, demo)
+
+
+def test_derived_preview_uses_added_symbol_terminal_coordinates(demo):
+    changes = [
+        {
+            "op": "add-instance",
+            "name": "I0",
+            "library": "examples",
+            "cell": "amplifier",
+            "parameters": {},
+            "xy": [10, 10],
+        }
+    ]
+    _, derived = apply_changes(changes, demo, preview=True)
+    derived["instances"][-1]["terminals"] = [
+        {"name": "IN", "net": None, "xy": [9, 10]},
+        {"name": "OUT", "net": None, "xy": [11, 10]},
+    ]
+    payload = {
+        "target": {key: demo[key] for key in ("source", "library", "cell", "view")},
+        "revision": app.revision(demo),
+        "changes": changes,
+        "derived": derived,
+    }
+    findings = check_preview(payload, demo)["checks"]
+    assert any(finding.get("instance") == "I0" and finding.get("points") == [[9, 10]] for finding in findings)
+
+
 def terminal(name, net, xy):
     return {"name": name, "net": net, "xy": xy}
 
