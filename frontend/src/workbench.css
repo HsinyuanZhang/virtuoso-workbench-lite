@@ -176,7 +176,7 @@ dialog::backdrop { background: rgb(38 37 30 / .35); }
 .parameter-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 5px; margin-top: 6px; }
 .parameter-row input { min-width: 0; }
 .change-list { padding-left: 20px; }
-.change-list li { margin: 10px 0; overflow-wrap: anywhere; font: 12px var(--mono); }
+.change-list li { margin: 10px 0; overflow-wrap: anywhere; font-size: 12px; }
 .change-list button { margin: 4px 0 0 6px; }
 .request-list { list-style: none; padding: 0; }
 .request-list button { width: 100%; white-space: normal; text-align: left; margin: 5px 0; overflow-wrap: anywhere; }

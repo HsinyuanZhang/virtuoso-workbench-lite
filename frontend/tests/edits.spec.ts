@@ -29,8 +29,11 @@ test("M moves on grid, R rotates, undo/redo works, and auto-save survives reload
   await canvas.focus(); await page.keyboard.press("m");
   await canvas.click({ position: await pixel(page, snapshot, [-4, -1]) });
   await canvas.click({ position: await pixel(page, snapshot, [-1.01, 0.99]) });
-  await expect(page.locator("#draft-changes")).toContainText('"move-instance"');
-  await expect(page.locator("#draft-changes")).toContainText('"to_xy":[-1,1]');
+  await expect(page.locator("#draft-changes")).toContainText("Move MN1 (-4, -1) → (-1, 1)");
+  await expect(page.locator("#draft-changes li code").first()).toHaveText("MN1");
+  const fonts = await page.locator("#draft-changes li").first().evaluate((entry) => ({ line: getComputedStyle(entry).fontFamily, name: getComputedStyle(entry.querySelector("code")!).fontFamily }));
+  expect(fonts.line).not.toBe(fonts.name);
+  expect(fonts.name).toContain("Mono");
   await page.keyboard.press("r");
   await expect(page.locator("#master")).toContainText("R90");
   await page.keyboard.press("u");
@@ -66,7 +69,7 @@ test("W connects terminals, Delete removes a selected wire or device, and Reset 
   await canvas.focus(); await page.keyboard.press("w");
   await canvas.click({ position: await pixel(page, snapshot, port("MN3", "B")) });
   await canvas.click({ position: await pixel(page, snapshot, port("MN3", "S")) });
-  await expect(page.locator("#draft-changes")).toContainText('"connect"');
+  await expect(page.locator("#draft-changes")).toContainText("Wire MN3.B – MN3.S");
   await expect(page.locator("#checks-status")).toContainText("0 findings");
   await page.keyboard.press("Escape");
   const wire = snapshot.wires.find((wire) => wire.net === "VDD");
@@ -74,10 +77,10 @@ test("W connects terminals, Delete removes a selected wire or device, and Reset 
   const midpoint: Point = [(wire.points[0][0] + wire.points[1][0]) / 2, (wire.points[0][1] + wire.points[1][1]) / 2];
   await canvas.click({ position: await pixel(page, snapshot, midpoint) });
   await page.keyboard.press("Delete");
-  await expect(page.locator("#draft-changes")).toContainText('"remove-wire"');
+  await expect(page.locator("#draft-changes")).toContainText("Delete wire VDD");
   await canvas.click({ position: await pixel(page, snapshot, [-4, -1]) });
   await page.keyboard.press("Backspace");
-  await expect(page.locator("#draft-changes")).toContainText('"remove-instance"');
+  await expect(page.locator("#draft-changes")).toContainText("Remove MN1");
   await expect(page.locator("#instances option").filter({ hasText: /^MN1$/ })).toHaveCount(0);
   page.once("dialog", (dialog) => dialog.dismiss());
   await page.locator("#tool-reset").click();
@@ -111,8 +114,7 @@ test("Add Instance filters and refreshes inventory, places a rotated symbol and 
   await expect(dialog).not.toBeVisible();
   await page.keyboard.press("r");
   await canvas.click({ position: await pixel(page, snapshot, [1, 1]) });
-  await expect(page.locator("#draft-changes")).toContainText('"add-instance"');
-  await expect(page.locator("#draft-changes")).toContainText('"orientation":"R90"');
+  await expect(page.locator("#draft-changes")).toContainText("Add I0 examples/amplifier/symbol at (1, 1) R90");
   await expect(page.locator("#edit-save-status")).toContainText("Saved rev");
   await page.reload();
   await page.locator("#instances").selectOption("I0");

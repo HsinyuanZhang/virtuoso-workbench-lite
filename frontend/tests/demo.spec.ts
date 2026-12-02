@@ -29,7 +29,7 @@ async function build(page: Page): Promise<void> {
   await page.getByRole("textbox", { name: "Parameter value", exact: true }).fill("3u");
   await page.getByRole("button", { name: "Add parameters", exact: true }).click();
   await expect(page.locator("#draft-changes > li")).toHaveCount(2);
-  await expect(page.locator("#draft-changes")).toContainText('"w":"3u"');
+  await expect(page.locator("#draft-changes")).toContainText("Set MP1 w=3u");
   await page.getByLabel("Title", { exact: true }).fill("Review differential load");
   await page.getByLabel("Simulation setup", { exact: true }).fill("Run DC and AC in a scratch library.");
   await page.getByLabel("Acceptance targets", { exact: true }).fill("Gain must exceed 40 dB. Bias must remain below 1 mA.");
@@ -217,7 +217,7 @@ test("unapplied parameter rows survive connect edits for the same instance", asy
   await expect(values.first()).toHaveValue("2u");
   await page.getByRole("button", { name: "Remove parameter row", exact: true }).last().click();
   await page.getByRole("button", { name: "Add parameters", exact: true }).click();
-  await expect(page.locator("#draft-changes")).toContainText('"w":"2u"');
+  await expect(page.locator("#draft-changes")).toContainText("Set MN3 w=2u");
   await values.fill("3u");
   await page.locator("#instances").selectOption("MP1");
   await expect(names).toHaveValue("");
@@ -286,7 +286,7 @@ test("flip previews MN1 geometry, reports broken wiring, toggles back, and submi
   const before = await canvas.evaluate((element: HTMLCanvasElement) => element.toDataURL());
   await page.getByRole("button", { name: "Flip left-right", exact: true }).click();
   await expect(page.locator("#master")).toContainText("MY");
-  await expect(page.locator("#draft-changes")).toContainText("MN1: R0 → MY");
+  await expect(page.locator("#draft-changes")).toContainText("Flip MN1");
   const finding = page.locator("#check-findings button").filter({ hasText: "dangling-wire-end" }).first();
   await expect(finding).toBeVisible();
   expect(await canvas.evaluate((element: HTMLCanvasElement) => element.toDataURL())).not.toBe(before);

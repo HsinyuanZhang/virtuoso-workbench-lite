@@ -10,6 +10,7 @@ import { flippedOrientation } from "./orientation";
 import { applyChanges, rotate90, snap } from "./edit-model";
 import type { Change } from "./edit-model";
 import { EditSession } from "./edit-session";
+import { changeSummary } from "./change-summary";
 import { demoPackage, InstancePicker } from "./instance-picker";
 import { fetchMissingSymbols } from "./symbol-cache";
 import { resolveSymbol, transformSymbolArc, transformSymbolPoint, visibleSymbolPrimitives } from "./symbol-render";
@@ -607,7 +608,8 @@ function renderDraft() {
   for (const field of ["title", "simulation", "acceptance", "note"] as const) element(field).disabled = saving;
   element("clear").disabled = endpoints.length === 0;
   element("draft-changes").replaceChildren(...draft.map((change, index) => {
-    const entry = item("li", change.op === "flip-horizontal" ? `${change.instance}: ${change.from_orientation} → ${change.to_orientation}` : JSON.stringify(change));
+    const entry = item("li", "");
+    entry.append(...changeSummary(change).map((part) => part.name ? item("code", part.text) : document.createTextNode(part.text)));
     const remove = item("button", "Remove");
     remove.type = "button";
     remove.disabled = blocked;
