@@ -48,7 +48,9 @@ Cell edits are local proposals, not OA changes. The backend stores one file at
 `virtuoso-workbench/cell-edit-v1`, library, cell, view, snapshot `base_revision`,
 edit `revision`, `updated_at`, `updated_by`, and ordered `changes`. Atomic writes
 and a per-cell `flock` protect updates. Files are limited to 2 MiB and retain up
-to 20 previous versions. The existing browser editor is not wired to this API yet.
+to 20 previous versions. The browser loads these proposals when a cell opens and
+auto-saves changes after about 800 ms. The default demo cell name contains a
+space; cell edit paths permit safe spaces but never path separators or traversal.
 
 - `GET /api/edits/<library>/<cell>` returns `{edit, revision}`. A missing or
   discarded edit has `edit: null`; revision is initially zero and never resets.
@@ -151,31 +153,58 @@ and 8 MiB response size (the SKILL parser also bounds values). Oversized
 inventories fail rather than silently omit cells. Simulation results are not
 part of the overview.
 
-Select two instance terminals and click **Add connect**. Add parameter name/value
-rows in the instance inspector and click **Add parameters**. Repeated parameter
-edits update that instance's draft change. Remove unwanted changes from the list.
-Enter a title, simulation setup, acceptance targets, and an optional note. Click
-**Save draft** or **Submit**. The builder uses the loaded snapshot revision.
-A stale revision error keeps the local draft. Opening a schematic clears it.
+The schematic board has **Original** (read-only live snapshot) and **Edit**
+(the proposed result). Boards at least 1200 px wide show both panes; smaller
+boards have an Original / Edit toggle. Pan and zoom are shared. Dashed orange
+chrome overlays mark changed instances without changing the Virtuoso artwork.
+Focus the Edit canvas to use **M** (click an instance, move on the 0.0625 grid,
+click to drop), **R** (counterclockwise rotation), **W** (click two terminals),
+**I** (Add Instance), **Delete / Backspace**, **U** (undo), **Shift+U** (redo),
+or **Esc** (select / cancel placement). Wires can be selected by clicking them.
+Toolbar buttons provide the same actions, including **Flip left-right** and a
+confirmed **Reset edit**. Existing wires stay in place when a device moves.
+
+The Add Instance dialog has filtered Library / Cell / View columns, project
+libraries before reference libraries, and a unique editable instance name.
+Cells without symbols are hidden by default; uncheck the toggle to see them
+dimmed. Lists are cached for the session; **Refresh** also bypasses the server
+cache. Select a symbol and click **OK** to place a ghost in Edit; **R** rotates
+the ghost and **Esc** cancels it. Live symbols use configured packages or the
+read-only symbol cache. Demo inventory uses a synthetic two-pin amplifier symbol.
+
+All edits, including **Add connect** and **Add parameters** in the inspector,
+use one changes list and auto-save to the cell edit API. **Saved rev N** confirms
+the write; conflicts keep local changes and offer **Reload**. A changed snapshot
+base shows a banner, keeps the proposal visible for review, and blocks Submit
+until **Discard edit**. A stale operation whose target no longer exists cannot
+be drawn, but remains in the changes list. Add a title, simulation setup,
+acceptance targets, and an optional note; **Save draft** or **Submit** first
+flushes auto-save, then creates a request with the saved changes and edit base
+revision (the design-request v1 field is named `revision`). Submission does not
+clear the cell proposal. No operation here changes OA.
 
 Select a request in the Requests panel. The panel polls every five seconds without
 overlapping polls. Review changes, plans, results, metrics, and history. Use the
 available action buttons and add a review comment. Executing requests cannot be
 cancelled by the human. Request highlights appear only on the matching schematic.
 
-The UI uses a black background, neutral gray panels and inputs, green devices, blue wires, red pins, and white text
-and selection. Errors are red. Success and met targets are green. Status uses text.
+App chrome uses the Cursor palette: warm off-white page, white panels, regular
+dark text and orange actions/errors. Both canvases keep black backgrounds,
+green devices, blue wires, red pins, and white text/selection. Lifecycle badges
+use soft pastel fills and explicit status text.
 
 ## Advisory connectivity checks
 
-Use **Flip left-right** in the instance inspector to mirror one instance in the
-draft. Click again to remove its flip. The canvas mirrors its terminals without
+Use **Flip left-right** above Edit to mirror one instance in the
+proposal. Use Undo to remove the change. The canvas mirrors its terminals without
 moving wires. Checks report broken wire ends before Submit. After approval, the
 agent flips that same instance in OA, keeps its bbox center fixed, repairs wires,
 and runs `vwb check`. See [orientation conventions](docs/orientation.md).
 
-Use the **Checks** panel to inspect the current snapshot and the logical draft
-preview. Click a finding to highlight it. Draft edits update checks after a short
+Use the **Checks** panel to inspect the derived Edit snapshot, including added
+symbol pin geometry and drawn routes. Derived geometry is bounded and checked
+through the read-only preview API; it is not used to approve or execute requests.
+Click a finding to highlight it. Edits update checks after a short
 debounce. Errors are red. Warnings are white. Findings never block Submit.
 
 ```bash

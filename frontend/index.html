@@ -62,7 +62,7 @@
       </form>
       <section class="section" aria-label="Checks">
         <h2>Checks</h2>
-        <p>Advisory only. Submit stays available. Draft checks include flipped terminals. Wires stay fixed.</p>
+        <p>Advisory checks on the Edit snapshot. Moved instances keep their old wires in place.</p>
         <p id="checks-status" role="status">Loading checks…</p>
         <ul id="check-findings" class="finding-list"></ul>
       </section>
@@ -86,8 +86,19 @@
           <button id="fit" type="button">Fit</button>
         </div>
       </header>
-      <div id="canvas-shell" class="canvas-shell">
-        <canvas id="schematic" aria-label="Schematic diagram. Use the instance inspector for keyboard access to every terminal."></canvas>
+      <div id="edit-workspace">
+        <div class="edit-statusbar"><span id="edit-save-status" role="status"></span><button id="edit-reload" type="button" hidden>Reload</button><button id="edit-discard" type="button" hidden>Discard edit</button></div>
+        <p id="edit-stale" class="error" hidden>The schematic changed after this edit was made. Submit is blocked. Discard edit to start from the current schematic.</p>
+        <div id="pane-toggle" class="actions" aria-label="Visible pane"><button id="pane-original" type="button" aria-pressed="false">Original</button><button id="pane-edit" type="button" aria-pressed="true">Edit</button></div>
+        <div class="schematic-panes" id="schematic-panes">
+          <section class="schematic-pane original-pane" aria-label="Original pane"><header>Original · read only</header><div id="original-tools-spacer" aria-hidden="true"></div><div class="canvas-shell"><canvas id="original-schematic" tabindex="0" aria-label="Original schematic"></canvas></div></section>
+          <section class="schematic-pane edit-pane" aria-label="Edit pane"><header>Edit · <span id="edit-tool">Select</span></header>
+            <div class="edit-tools" aria-label="Edit tools">
+              <button id="tool-select" type="button">Select (Esc)</button><button id="tool-move" type="button">Move (M)</button><button id="tool-rotate" type="button">Rotate (R)</button><button id="flip-horizontal" type="button">Flip left-right</button><button id="tool-wire" type="button">Wire (W)</button><button id="tool-delete" type="button">Delete</button><button id="tool-add" type="button">Add Instance (I)</button><button id="tool-undo" type="button">Undo (U)</button><button id="tool-redo" type="button">Redo (Shift+U)</button><button id="tool-reset" type="button">Reset edit</button>
+            </div>
+            <div id="canvas-shell" class="canvas-shell"><canvas id="schematic" tabindex="0" aria-label="Edit schematic. Use the instance inspector for keyboard access to every terminal."></canvas><div id="edit-outlines" aria-hidden="true"></div></div>
+          </section>
+        </div>
       </div>
       <footer class="board-footer">
         <span id="statistics"></span>
@@ -102,7 +113,6 @@
         <select id="instances"></select>
         <p class="master" id="master"></p>
         <p id="symbol-status" class="symbol-status">Symbol package status unavailable.</p>
-        <button id="flip-horizontal" type="button">Flip left-right</button>
         <ul id="terminal-list" class="terminal-list"></ul>
         <h2 class="subheading">Device parameters</h2>
         <p>Propose new values. This does not edit OA.</p>
@@ -118,8 +128,8 @@
         <div id="net-details"></div>
       </section>
       <section class="section review">
-        <h2>Draft builder</h2>
-        <p>Changes stay local until you save or submit. Opening a schematic clears this builder.</p>
+        <h2>Cell edit · Submit to Agent</h2>
+        <p>Changes auto-save to this cell. Submit sends the saved edit to an agent for planning and approval. It does not change OA.</p>
         <p id="wire-status">Select two instance terminals to draft a wire.</p>
         <ol id="endpoints"></ol>
         <p id="wire-effect"></p>
@@ -144,5 +154,16 @@
     </aside>
   </main>
   <div id="status" class="status" role="status" hidden></div>
+  <dialog id="add-instance-dialog" aria-labelledby="add-instance-title">
+    <h2 id="add-instance-title">Add Instance</h2><p>Select a symbol master, then click in Edit to place it. R rotates; Esc cancels.</p>
+    <div class="actions"><button id="picker-refresh" type="button">Refresh</button><label><input id="picker-hide" type="checkbox" checked> Hide cells without symbols</label></div>
+    <div class="picker-columns">
+      <div><label for="picker-library-filter">Filter library</label><input id="picker-library-filter" type="search"><label for="picker-library">Library</label><select id="picker-library" size="8"></select></div>
+      <div><label for="picker-cell-filter">Filter cell</label><input id="picker-cell-filter" type="search"><label for="picker-cell">Cell</label><select id="picker-cell" size="8"></select></div>
+      <div><label for="picker-view-filter">Filter view</label><input id="picker-view-filter" type="search"><label for="picker-view">View</label><select id="picker-view" size="8"></select></div>
+    </div>
+    <label for="picker-name">Instance name</label><input id="picker-name" pattern="[A-Za-z0-9_$.-]+" maxlength="128"><p id="picker-error" class="error" role="status"></p>
+    <div class="actions"><button id="picker-ok" class="primary" type="button">OK</button><button id="picker-cancel" type="button">Cancel</button></div>
+  </dialog>
 </body>
 </html>

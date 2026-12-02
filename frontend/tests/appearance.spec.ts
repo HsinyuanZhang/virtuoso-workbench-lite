@@ -1,5 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { resolve } from "node:path";
+import { clearDemoEdit } from "./edit-helpers";
+
+test.beforeEach(async ({ request }) => { await clearDemoEdit(request); });
 
 test("Cursor chrome stays light and flat while the schematic retains Virtuoso colors", async ({ page }) => {
   await page.goto("/");
@@ -13,7 +16,7 @@ test("Cursor chrome stays light and flat while the schematic retains Virtuoso co
   await expect(page.locator("#cell-title")).toHaveCSS("font-weight", "400");
   await expect(page.locator("#cell-title")).toHaveCSS("font-family", /"JetBrains Mono", ui-monospace/);
   await expect(page.locator("#library")).toHaveCSS("border-radius", "10px");
-  const colors = await page.locator("canvas").evaluate((canvas) => {
+  const colors = await page.locator("#schematic").evaluate((canvas) => {
     if (!(canvas instanceof HTMLCanvasElement)) throw new Error("Missing schematic canvas.");
     const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
     const found = new Set<string>();

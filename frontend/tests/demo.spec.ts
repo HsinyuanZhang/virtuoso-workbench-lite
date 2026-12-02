@@ -2,6 +2,9 @@ import { test, expect } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { clearDemoEdit } from "./edit-helpers";
+
+test.beforeEach(async ({ request }) => { await clearDemoEdit(request); });
 
 function agent(args: string[], payload?: unknown): { request: { id: string; status: string; claim: { token: string } } } {
   return JSON.parse(execFileSync("../.venv/bin/vwb", ["--state-dir", process.env.VWB_E2E_STATE_DIR!, "agent", ...args, "--agent", "demo-agent", "--harness", "playwright"], {
@@ -93,7 +96,7 @@ test("demo request: draft, CLI plan, human approval, CLI result, and acceptance"
   page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/api/requests")) creates++; });
   await build(page);
   expect(creates).toBe(0);
-  const hasGreenDevices = await page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+  const hasGreenDevices = await page.locator("#schematic").evaluate((canvas: HTMLCanvasElement) => {
     const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
     for (let index = 0; index < pixels.length; index += 4) if (pixels[index] === 0 && pixels[index + 1] === 255 && pixels[index + 2] === 0) return true;
     return false;
@@ -224,7 +227,7 @@ test("unapplied parameter rows survive connect edits for the same instance", asy
   await screenshot(page, info, "parameter-input-preserved.png");
 });
 
-test("discarded parameter rows reset on reopen, remove, and save", async ({ page }) => {
+test("unapplied parameter rows reset on reopen and remove; a saved cell edit is retained", async ({ page }) => {
   await page.goto("/");
   const names = page.getByRole("textbox", { name: "Parameter name", exact: true });
   const values = page.getByRole("textbox", { name: "Parameter value", exact: true });
@@ -253,8 +256,8 @@ test("discarded parameter rows reset on reopen, remove, and save", async ({ page
   await apply.click();
   await page.getByLabel("Title", { exact: true }).fill("Store parameter edit");
   await save(page, false);
-  await expect(page.locator("#draft-changes > li")).toHaveCount(0);
-  await blank();
+  await expect(page.locator("#draft-changes > li")).toHaveCount(1);
+  await expect(values).toHaveValue("2u");
 });
 
 test("a later connection warns about nets assigned by the draft", async ({ page }) => {
@@ -279,7 +282,7 @@ test("flip previews MN1 geometry, reports broken wiring, toggles back, and submi
   await expect(page.locator("#checks-status")).toContainText("Current snapshot · 1 finding");
   await page.locator("#instances").selectOption("MN1");
   await expect(page.locator("#master")).toContainText("R0");
-  const canvas = page.locator("canvas");
+  const canvas = page.locator("#schematic");
   const before = await canvas.evaluate((element: HTMLCanvasElement) => element.toDataURL());
   await page.getByRole("button", { name: "Flip left-right", exact: true }).click();
   await expect(page.locator("#master")).toContainText("MY");
@@ -289,7 +292,7 @@ test("flip previews MN1 geometry, reports broken wiring, toggles back, and submi
   expect(await canvas.evaluate((element: HTMLCanvasElement) => element.toDataURL())).not.toBe(before);
   await finding.click();
   await page.screenshot({ path: join(process.env.VWB_SCREENSHOT_DIR ?? info.outputDir, "step2-flip.png"), fullPage: true });
-  await page.getByRole("button", { name: "Flip left-right", exact: true }).click();
+  await page.locator("#tool-undo").click();
   await expect(page.locator("#master")).toContainText("R0");
   await expect(page.locator("#draft-changes > li")).toHaveCount(0);
   await expect(page.locator("#checks-status")).toContainText("Current snapshot · 1 finding");

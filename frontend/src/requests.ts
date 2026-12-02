@@ -1,14 +1,15 @@
-import type { Snapshot } from "./types";
+import type { Point, Snapshot } from "./types";
+import type { Change as EditChange } from "./edit-model";
 
 export const statuses = ["draft", "submitted", "claimed", "planned", "approved", "executing", "result-pending", "completed", "rejected", "cancelled", "failed"] as const;
 export type Status = typeof statuses[number];
 export type Action = "submit" | "cancel" | "approve" | "revise" | "reject" | "accept";
 export interface Endpoint { instance: string; terminal: string }
-export interface Connect { op: "connect"; endpoints: [Endpoint, Endpoint]; net?: string; outcome?: string; affected_nets?: string[]; affected_top_level_pins?: string[] }
+export interface Connect { op: "connect"; endpoints: [Endpoint, Endpoint]; points?: Point[]; net?: string; outcome?: string; affected_nets?: string[]; affected_top_level_pins?: string[] }
 export interface Parameters { op: "set-parameters"; instance: string; parameters: Record<string, string> }
 export interface Flip { op: "flip-horizontal"; instance: string; from_orientation: string; to_orientation: string }
 export type DraftChange = Connect | Parameters | Flip;
-export type Change = DraftChange | { op: "disconnect"; instance: string; terminal: string }
+export type Change = EditChange | { op: "disconnect"; instance: string; terminal: string }
   | { op: "add-instance"; name: string; library: string; cell: string; view: string; parameters: Record<string, string> }
   | { op: "remove-instance"; name: string } | { op: "add-pin"; name: string; direction: string; net: string };
 export interface Target { source: string; library: string; cell: string; view: string }
@@ -136,17 +137,24 @@ export function parseSummary(value: unknown): Summary {
 export function parseChange(value: unknown): Change {
   const change = object(value);
   const parameters = (value: unknown): Record<string, string> => Object.fromEntries(Object.entries(object(value)).map(([key, entry]) => [key, string(entry)]));
+  const point = (value: unknown): Point => {
+    if (!Array.isArray(value) || value.length !== 2 || !value.every((v: unknown) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 1e6)) throw new Error("Invalid server coordinates.");
+    return [Number(value[0]), Number(value[1])];
+  };
   switch (change.op) {
+    case "set-orientation": return { op: change.op, instance: string(change.instance), from_orientation: string(change.from_orientation), to_orientation: string(change.to_orientation) };
+    case "move-instance": return { op: change.op, instance: string(change.instance), from_xy: point(change.from_xy), to_xy: point(change.to_xy) };
+    case "remove-wire": return { op: change.op, net: string(change.net), points: array(change.points, point) };
     case "flip-horizontal": return { op: change.op, instance: string(change.instance), from_orientation: string(change.from_orientation), to_orientation: string(change.to_orientation) };
     case "connect": {
       const endpoints = array(change.endpoints, (entry) => { const end = object(entry); return { instance: string(end.instance), terminal: string(end.terminal) }; });
       if (endpoints.length !== 2) throw new Error("Invalid server response.");
-      return { op: "connect", endpoints: [endpoints[0], endpoints[1]], net: optional(change.net), outcome: optional(change.outcome), affected_nets: change.affected_nets === undefined ? undefined : array(change.affected_nets, string), affected_top_level_pins: change.affected_top_level_pins === undefined ? undefined : array(change.affected_top_level_pins, string) };
+      return { op: "connect", endpoints: [endpoints[0], endpoints[1]], ...(change.points === undefined ? {} : { points: array(change.points, point) }), net: optional(change.net), outcome: optional(change.outcome), affected_nets: change.affected_nets === undefined ? undefined : array(change.affected_nets, string), affected_top_level_pins: change.affected_top_level_pins === undefined ? undefined : array(change.affected_top_level_pins, string) };
     }
     case "set-parameters": return { op: change.op, instance: string(change.instance), parameters: parameters(change.parameters) };
     case "disconnect": return { op: change.op, instance: string(change.instance), terminal: string(change.terminal) };
     case "remove-instance": return { op: change.op, name: string(change.name) };
-    case "add-instance": return { op: change.op, name: string(change.name), library: string(change.library), cell: string(change.cell), view: string(change.view), parameters: parameters(change.parameters) };
+    case "add-instance": return { op: change.op, name: string(change.name), library: string(change.library), cell: string(change.cell), view: string(change.view), parameters: parameters(change.parameters), ...(change.xy === undefined ? {} : { xy: point(change.xy) }), ...(change.orientation === undefined ? {} : { orientation: string(change.orientation) }) };
     case "add-pin": return { op: change.op, name: string(change.name), direction: string(change.direction), net: string(change.net) };
     default: throw new Error("Invalid server response.");
   }
