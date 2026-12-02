@@ -30,7 +30,7 @@ def test_empty_normal_and_separate_libraries(tmp_path):
 def test_history_cap_and_unicode(tmp_path):
     store = NoteStore(tmp_path)
     for revision in range(53):
-        note = store.set("examples", "amp", "📝" * 8000, revision, "agent", "agent")
+        note = store.set("examples", "amp", "📝" * 500, revision, "agent", "agent")
     note = store.show("examples", "amp")
     assert note["revision"] == 53 and len(note["history"]) == 50
     assert [n["revision"] for n in note["history"]] == list(range(3, 53))
@@ -57,7 +57,8 @@ def test_conflict_and_concurrent_writers(tmp_path):
     [
         ("../outside", "amp", "", 0, "agent"),
         ("examples", "bad/name", "", 0, "agent"),
-        ("examples", "amp", "x" * 8001, 0, "agent"),
+        ("examples", "amp", "x" * 501, 0, "agent"),
+        ("examples", "amp", "📝" * 501, 0, "agent"),
         ("examples", "amp", "\x00", 0, "agent"),
         ("examples", "amp", "", True, "agent"),
         ("examples", "amp", "", -1, "agent"),
@@ -124,26 +125,37 @@ def test_cli_notes(tmp_path):
     assert len(command(tmp_path, "note", "list", "--library", "examples")[1]["notes"]) == 1
     assert command(tmp_path, "note", "set", *common, "--message", "", "--file", str(filename))[0] == 2
     assert command(tmp_path, "note", "set", *common, "--file", str(filename) + ".missing")[0] == 3
+    assert command(tmp_path, "note", "set", *common, "--message", "📝" * 500)[0] == 0
+    assert command(tmp_path, "note", "show", *common)[1]["note"]["text"] == "📝" * 500
+    assert command(tmp_path, "note", "set", *common, "--message", "📝" * 501)[0] == 5
+    filename.write_text("x" * 501)
+    assert command(tmp_path, "note", "set", *common, "--file", str(filename))[0] == 5
+    filename.write_text("e\u0301" * 250, encoding="utf-8")
+    assert command(tmp_path, "note", "set", *common, "--file", str(filename))[0] == 0
 
 
 def test_unicode_note_http_size_and_custom_directory(http_server, tmp_path):
     http_server.notes_dir = tmp_path / "separate-notes"
     headers = {"Host": "localhost", "Origin": "http://localhost", "Content-Type": "application/json"}
-    body = json.dumps({"library": "examples", "cell": "amp", "text": "📝" * 8000, "base_revision": 0})
+    body = json.dumps({"library": "examples", "cell": "amp", "text": "📝" * 500, "base_revision": 0})
     assert request(http_server, "POST", "/api/notes", body, headers)[0] == 200
+    body = json.dumps({"library": "examples", "cell": "amp", "text": "📝" * 501, "base_revision": 1})
+    assert request(http_server, "POST", "/api/notes", body, headers)[0] == 400
+    assert http_server.note_store().show("examples", "amp")["revision"] == 1
     assert not http_server.state_dir.exists()
     assert http_server.notes_dir.exists()
     headers["Content-Length"] = "131073"
     assert request(http_server, "POST", "/api/notes", "", headers)[0] == 400
 
 
-def test_library_notes_omit_large_histories_and_show_loads_one(http_server):
+def test_library_notes_omit_large_legacy_histories_and_show_loads_one(http_server):
     store = http_server.note_store()
     total = 0
     for index in range(6):
         cell = f"cell_{index}"
-        note = store.set("examples", cell, "📝" * 8000, 0, "worker", "agent")
+        note = store.set("examples", cell, "📝" * 500, 0, "worker", "agent")
         version = {key: value for key, value in note.items() if key != "history"}
+        version["text"] = "📝" * 8000
         note["revision"] = 51
         note["history"] = [{**version, "revision": revision} for revision in range(1, 51)]
         store.path("examples", cell).write_text(json.dumps(note, ensure_ascii=False), encoding="utf-8")
@@ -154,7 +166,7 @@ def test_library_notes_omit_large_histories_and_show_loads_one(http_server):
     assert status == 200 and len(page["notes"]) == 6 and page["next_cursor"] is None
     assert len(body) <= note_module.MAX_LIST_BYTES
     assert all("history" not in note for note in page["notes"])
-    assert all(note["text"] == "📝" * 8000 for note in page["notes"])
+    assert all(note["text"] == "📝" * 500 for note in page["notes"])
     status, _, body = request(http_server, "GET", "/api/notes/examples/cell_0")
     assert status == 200 and len(json.loads(body)["note"]["history"]) == 50
     assert json.loads(request(http_server, "GET", "/api/notes/examples/missing")[2])["note"]["revision"] == 0

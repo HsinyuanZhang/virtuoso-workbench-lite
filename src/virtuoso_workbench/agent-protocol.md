@@ -232,7 +232,7 @@ vwb note set --library scratch --cell amplifier --agent worker-one \
 ```
 
 Use the revision from show instead of 0 for an existing note.
-Use --file note.txt for longer plain text. Cell notes permit 8000 characters
+Use --file note.txt to read plain text from a file. Cell notes permit 500 Unicode code points
 and keep 50 previous versions. A conflict exits with code 4; read the latest
 note before retrying. File ownership and note authorship are separate fields.
 

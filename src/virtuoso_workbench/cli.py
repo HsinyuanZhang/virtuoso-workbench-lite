@@ -102,8 +102,8 @@ def parser() -> Parser:
             note.add_argument("--cell", required=True)
         if action == "set":
             message = note.add_mutually_exclusive_group(required=True)
-            message.add_argument("--message")
-            message.add_argument("--file", type=Path)
+            message.add_argument("--message", help="Cell note text (at most 500 Unicode code points).")
+            message.add_argument("--file", type=Path, help="Read cell note text (at most 500 Unicode code points).")
             note.add_argument("--base-revision", type=int)
     return root
 
