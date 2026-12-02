@@ -9,6 +9,7 @@ import { parseFindings, previewChecks } from "./checks";
 import type { Finding } from "./checks";
 import { flipPreview, toggleFlip } from "./orientation";
 import { resolveSymbol, transformSymbolArc, transformSymbolPoint, visibleSymbolPrimitives } from "./symbol-render";
+import { LibraryPanel } from "./library-panel";
 
 interface Elements {
   "flip-horizontal": HTMLButtonElement;
@@ -713,4 +714,20 @@ element("fit").addEventListener("click", fit);
 element("zoom-in").addEventListener("click", () => zoom(1.25));
 element("zoom-out").addEventListener("click", () => zoom(0.8));
 new ResizeObserver(() => state.scene ? fit() : draw()).observe(element("canvas-shell"));
+function showView(libraries: boolean): void {
+  element("source").hidden = libraries;
+  element("library-workspace").hidden = !libraries;
+  element("schematic-workspace").hidden = libraries;
+  element("show-libraries").setAttribute("aria-pressed", String(libraries));
+  element("show-schematic").setAttribute("aria-pressed", String(!libraries));
+  if (!libraries) fit();
+}
+const libraryPanel = new LibraryPanel((library, cell, source) => {
+  element("library").value = library;
+  element("cell").value = cell;
+  showView(false);
+  void open(`${source === "demo" ? "/api/demo" : "/api/schematic"}?${new URLSearchParams({ library, cell })}`);
+});
+element("show-libraries").addEventListener("click", () => { showView(true); void libraryPanel.show(); });
+element("show-schematic").addEventListener("click", () => showView(false));
 open("/api/demo");
