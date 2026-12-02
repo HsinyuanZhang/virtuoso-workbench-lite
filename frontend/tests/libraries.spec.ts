@@ -2,15 +2,19 @@ import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 
+test.use({ timezoneId: "America/New_York", locale: "en-US" });
+
 test("demo library overview, note authors, history and revision conflicts", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Libraries", exact: true }).click();
   await expect(page.getByText("Demo · synthetic libraries")).toBeVisible();
   await expect(page.locator("#cell-rows tr")).toHaveCount(3);
+  await expect(page.locator("#cell-rows tr").first()).toContainText("4:53:21 AM EDT");
   await expect(page.getByText("Reference (PDK / Cadence)", { exact: true })).toBeVisible();
   await expect(page.locator("#reference-libraries")).toBeHidden();
   await page.getByRole("button", { name: "amplifier", exact: true }).click();
   await expect(page.getByRole("complementary", { name: "Cell details" })).toContainText("File owner: demo-owner");
+  await expect(page.locator("#cell-detail")).toContainText("4:53:20 AM EDT");
   await expect(page.getByRole("button", { name: "Open schematic", exact: true })).toBeVisible();
   await page.getByLabel("Cell note", { exact: true }).fill("Review bias tomorrow.");
   await page.getByRole("button", { name: "Save note", exact: true }).click();

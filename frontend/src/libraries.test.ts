@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellRows, emphasized, excerpt, parseCells, parseLibraries, parseNote, parseNotes, saveError } from "./libraries";
+import { cellRows, emphasized, excerpt, formatTime, parseCells, parseLibraries, parseNote, parseNotes, saveError } from "./libraries";
 import type { CellNote, LibraryCell } from "./libraries";
 
 const cells: LibraryCell[] = [
@@ -30,6 +30,17 @@ describe("library metadata", () => {
   });
 });
 describe("cell presentation", () => {
+  it("formats browser-local times, including missing values and daylight saving", () => {
+    const options = { dateStyle: "medium", timeStyle: "long" } as const;
+    const value = "2025-10-09T08:53:21Z";
+    expect(formatTime(value)).toBe(new Intl.DateTimeFormat(undefined, options).format(new Date(value)));
+    const formatter = new Intl.DateTimeFormat("en-US", { ...options, timeZone: "America/New_York" });
+    expect(formatTime(value, formatter)).toContain("4:53:21 AM EDT");
+    expect(formatTime("2025-01-09T08:53:21Z", formatter)).toContain("3:53:21 AM EST");
+    expect(formatTime(Date.parse(value), formatter)).toBe(formatTime(value, formatter));
+    expect(formatTime(null)).toBe("Unknown");
+    expect(() => formatTime("invalid")).toThrow(RangeError);
+  });
   it("sorts by newest view, not note time; separates file owner and note author", () => {
     const result = cellRows(cells, [note], "");
     expect(result.rows.map((row) => row.cell.name)).toEqual(["newer", "older", "empty"]);

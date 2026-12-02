@@ -39,8 +39,8 @@ vwb serve --bridge-docker eda-container \
 
 `--reference-root` is repeatable and uses absolute container paths. An exact
 path or a child directory matches; a sibling with a similar prefix does not.
-Without explicit roots, paths containing `/tools.lnx86/dfII/` or `/tools/dfII/`
-are reference libraries. Explicit roots replace this default. This is a display
+Paths containing `/tools.lnx86/dfII/` or `/tools/dfII/` are always reference
+libraries. Explicit roots add to this built-in rule. This is a display
 classification, not an access-control or provenance check. Custom libraries can
 also live below an EDA install mount. No library is editable through this UI.
 
@@ -49,8 +49,10 @@ Cells sort by newest view modification time; unknown times sort last. The table
 shows at most 1000 matching rows; use the filter for larger libraries. Select a
 cell for view details and notes, or **Open schematic** when that view exists.
 Demo schematic cells reuse the bundled toy circuit with the selected cell name.
-Times are UTC master-file modification times, or view-directory times when no
-master exists. They are not a history of all edits. **File owner** is the UNIX
+Times are shown in the browser's local timezone, with a timezone label. They
+come from master-file modification times, or view-directory times when no
+master exists. The API retains ISO 8601 UTC values. They are not a history of
+all edits. **File owner** is the UNIX
 owner reported inside Virtuoso, not the last editor. It can be `root` or an
 unmapped numeric UID. The last note author is shown separately.
 

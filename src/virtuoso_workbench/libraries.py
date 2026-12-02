@@ -43,13 +43,12 @@ CELLS_QUERY = """let((lib rows master path result)
 
 def kind(path: str, reference_roots: Sequence[str] = ()) -> str:
     path = posixpath.normpath(path)
-    if reference_roots:
-        for root in reference_roots:
-            root = posixpath.normpath(root)
-            if path == root or path.startswith(root.rstrip("/") + "/"):
-                return "reference"
-    elif "/tools.lnx86/dfII/" in path or "/tools/dfII/" in path:
+    if "/tools.lnx86/dfII/" in path or "/tools/dfII/" in path:
         return "reference"
+    for root in reference_roots:
+        root = posixpath.normpath(root)
+        if path == root or path.startswith(root.rstrip("/") + "/"):
+            return "reference"
     return "project"
 
 

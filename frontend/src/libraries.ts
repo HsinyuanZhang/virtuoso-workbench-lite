@@ -5,6 +5,11 @@ export interface NoteVersion { revision: number; text: string; author: string | 
 export interface CellNote extends NoteVersion { library: string; cell: string; history: NoteVersion[] }
 export interface CellRow { cell: LibraryCell; note: CellNote | null; modified: number | null; owners: string[] }
 
+const localTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "long" });
+export function formatTime(value: string | number | null, formatter = localTime): string {
+  return value === null ? "Unknown" : formatter.format(new Date(value));
+}
+
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid library response.");
   return value as Record<string, unknown>;

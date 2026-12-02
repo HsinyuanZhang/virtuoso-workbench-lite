@@ -1,4 +1,4 @@
-import { cellRows, emphasized, excerpt, parseCells, parseLibraries, parseNote, parseNotes, saveError } from "./libraries";
+import { cellRows, emphasized, excerpt, formatTime, parseCells, parseLibraries, parseNote, parseNotes, saveError } from "./libraries";
 import type { CellNote, Library, LibraryCell } from "./libraries";
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className = ""): HTMLElementTagNameMap[K] {
@@ -7,7 +7,6 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", classNam
   element.className = className;
   return element;
 }
-function time(value: string | number | null): string { return value === null ? "Unknown" : new Date(value).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC"); }
 async function get(path: string): Promise<unknown> {
   const response = await fetch(path);
   if (!response.ok) throw new Error(`Library request failed (${response.status}).`);
@@ -105,7 +104,7 @@ export class LibraryPanel {
       row.addEventListener("click", () => this.selectCell(cell));
       const views = node("td");
       views.append(...cell.views.map((view) => node("span", view.name, `view-badge${emphasized(view.name) ? " emphasized" : ""}`)));
-      row.append(name, views, node("td", time(modified)), node("td", owners.join(", ") || "Unknown"),
+      row.append(name, views, node("td", formatTime(modified)), node("td", owners.join(", ") || "Unknown"),
         node("td", note ? excerpt(note.text) : "—"), node("td", note?.author ?? "—"));
       return row;
     }));
@@ -137,7 +136,7 @@ export class LibraryPanel {
       history.replaceChildren(node("h3", "Note history"));
       for (const version of [...(current?.history ?? [])].reverse()) {
         const entry = node("details");
-        entry.append(node("summary", `Revision ${version.revision} · ${version.author ?? "Unknown"} (${version.role ?? "unknown"}) · ${time(version.updated_at)}`), node("pre", version.text));
+        entry.append(node("summary", `Revision ${version.revision} · ${version.author ?? "Unknown"} (${version.role ?? "unknown"}) · ${formatTime(version.updated_at)}`), node("pre", version.text));
         history.append(entry);
       }
       if (!current?.history.length) history.append(node("p", "No previous versions."));
@@ -186,7 +185,7 @@ export class LibraryPanel {
     for (const view of cell.views) {
       const section = node("div", "", "view-detail");
       section.append(node("strong", view.name), node("p", `Type: ${view.type ?? "Unknown"} · Master: ${view.master ?? "None"}`),
-        node("p", `Modified: ${time(view.mtime)} · File owner: ${view.owner ?? "Unknown"}`));
+        node("p", `Modified: ${formatTime(view.mtime)} · File owner: ${view.owner ?? "Unknown"}`));
       this.detail.append(section);
     }
     if (cell.views.some((view) => view.name === "schematic")) {
