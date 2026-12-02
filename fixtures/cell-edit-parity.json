@@ -12,5 +12,11 @@
     {"op": "move-instance", "instance": "I0", "from_xy": [8.94, 4], "to_xy": [9, 4]},
     {"op": "move-instance", "instance": "I0", "from_xy": [8.999999999999998, 4], "to_xy": [4, 4]}
   ],
-  "expected": [{"name": "I0", "xy": [4, 4], "orientation": "MXR90", "bbox": [[2, 3], [5, 7]], "terminals": [{"name": "A", "net": "N", "xy": [4, 5], "source_pin_anchors": [[4, 5], [5, 5]]}]}]
+  "expected": [{"name": "I0", "xy": [4, 4], "orientation": "MXR90", "bbox": [[2, 3], [5, 7]], "terminals": [{"name": "A", "net": "N", "xy": [4, 5], "source_pin_anchors": [[4, 5], [5, 5]]}]}],
+  "added_changes": [
+    {"op": "add-instance", "name": "I1", "library": "synthetic", "cell": "device", "parameters": {}, "xy": [8.94, 2], "orientation": "R0"},
+    {"op": "flip-horizontal", "instance": "I1", "from_orientation": "R0", "to_orientation": "MY"},
+    {"op": "move-instance", "instance": "I1", "from_xy": [8.94, 2], "to_xy": [9, 2]}
+  ],
+  "added_expected": {"xy": [9, 2], "orientation": "MY"}
 }

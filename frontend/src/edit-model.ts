@@ -72,6 +72,7 @@ export function applyChanges(snapshot: Snapshot, changes: readonly Change[], sym
   let working = structuredClone(snapshot);
   const originals = snapshot.wires.map((original, i) => ({ original, wire: working.wires[i] }));
   const removed = new Set<string>();
+  const added = new Set<string>();
   const instance = (name: string): Instance => {
     const selected = working.instances.find((entry) => entry.name === name);
     if (!selected) throw new Error("The instance does not exist at this point in the request.");
@@ -103,7 +104,11 @@ export function applyChanges(snapshot: Snapshot, changes: readonly Change[], sym
       case "flip-horizontal": {
         const selected = instance(change.instance);
         if (selected.orientation !== change.from_orientation || flippedOrientation(selected.orientation) !== change.to_orientation) throw new Error("The flip does not match the current orientation.");
-        working = flipPreview(working, [change]);
+        if (added.has(selected.name) && selected.xy) {
+          const pivot = selected.xy[0];
+          transform(selected, (p) => [2 * pivot - p[0], p[1]]);
+          selected.orientation = change.to_orientation;
+        } else working = flipPreview(working, [change]);
         break;
       }
       case "add-instance": {
@@ -130,6 +135,7 @@ export function applyChanges(snapshot: Snapshot, changes: readonly Change[], sym
           selected.symbol_metadata_error = "metadata-binding-unavailable";
         }
         working.instances.push(selected);
+        added.add(selected.name);
         break;
       }
       case "remove-instance": {

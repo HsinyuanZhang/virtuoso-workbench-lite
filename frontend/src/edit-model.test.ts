@@ -22,6 +22,17 @@ it("matches shared Python positions, orientations, boxes and anchors without mov
   expect(changes).toEqual(parity.changes);
 });
 
+it("flips a new instance about xy even when its symbol has an asymmetric bbox", () => {
+  const pkg = structuredClone(symbols);
+  pkg.library.name = "synthetic";
+  pkg.symbols[0].cell = "device";
+  pkg.symbols[0].bbox = [[0, -1], [4, 2]];
+  for (const packages of [[], [pkg]]) {
+    const result = applyChanges(snapshot, parity.added_changes as Change[], packages).instances.at(-1)!;
+    expect({ xy: result.xy, orientation: result.orientation }).toEqual(parity.added_expected);
+  }
+});
+
 it("returns an independent snapshot for empty edits and undo does not mutate the list", () => {
   const result = run([]);
   expect(result).toEqual(snapshot);

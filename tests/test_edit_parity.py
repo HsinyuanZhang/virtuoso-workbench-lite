@@ -12,3 +12,5 @@ def test_shared_edit_geometry():
     assert [{key: entry[key] for key in fields} for entry in result["instances"]] == fixture["expected"]
     assert result["wires"] == fixture["snapshot"]["wires"]
     assert isinstance(connectivity_checks(result), list)
+    _, added = apply_changes(fixture["added_changes"], fixture["snapshot"])
+    assert {key: added["instances"][-1][key] for key in fixture["added_expected"]} == fixture["added_expected"]
