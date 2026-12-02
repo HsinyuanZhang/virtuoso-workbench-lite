@@ -8,6 +8,7 @@ import { RequestPanel, requestApi } from "./request-panel";
 import { parseFindings, previewChecks } from "./checks";
 import type { Finding } from "./checks";
 import { flipPreview, toggleFlip } from "./orientation";
+import { fetchMissingSymbols } from "./symbol-cache";
 import { resolveSymbol, transformSymbolArc, transformSymbolPoint, visibleSymbolPrimitives } from "./symbol-render";
 import { LibraryPanel } from "./library-panel";
 
@@ -500,6 +501,18 @@ function chooseTerminal(port: Port) {
   message("");
 }
 
+async function loadCachedSymbols(snapshot: Snapshot, request: number, configured: LibrarySymbolPackage[]): Promise<void> {
+  const packages = await fetchMissingSymbols(snapshot, configured);
+  if (request !== state.request || state.snapshot !== snapshot || packages === configured) return;
+  try {
+    const scene = buildScene(snapshot, packages);
+    symbolPackages = packages;
+    state.scene = scene;
+    renderDraft();
+    draw();
+  } catch { /* Keep the first render if the optional cache response is invalid. */ }
+}
+
 async function open(path: string) {
   const request = ++state.request;
   element("open-cell").disabled = true;
@@ -536,6 +549,7 @@ async function open(path: string) {
     renderDraft();
     fit();
     message("");
+    void loadCachedSymbols(snapshot, request, symbolPackages);
   } catch (error) {
     if (request === state.request) message(error instanceof Error ? error.message : String(error), true);
   } finally {

@@ -10,6 +10,29 @@ import type { LibrarySymbolPackage, Point, Snapshot, SymbolPrimitive } from "../
 
 const symbols = packageData as unknown as LibrarySymbolPackage;
 
+test("missing symbols render asynchronously after the first rectangle render", async ({ page }) => {
+  let release: () => void = () => { throw new Error("Cache request has not started."); };
+  let calls = 0;
+  await page.route("**/api/demo", async (route) => {
+    const response = await route.fetch();
+    const snapshot = await response.json() as Snapshot;
+    await route.fulfill({ json: { ...snapshot, source: "virtuoso" } });
+  });
+  await page.route("**/api/symbols/cache", async (route) => {
+    calls++;
+    await new Promise<void>((resolve) => { release = resolve; });
+    await route.fulfill({ json: { packages: [symbols], errors: [] } });
+  });
+  await page.goto("/");
+  await expect(page.locator("#statistics")).toContainText("0 resolved · 5 fallback");
+  const before = await fingerprint(page);
+  await expect.poll(() => calls).toBe(1);
+  release();
+  await expect(page.locator("#statistics")).toContainText("4 resolved · 1 fallback");
+  expect(await fingerprint(page)).not.toBe(before);
+  expect(calls).toBe(1);
+});
+
 function canvasPoint(point: Point, area: { left: number; right: number; top: number; bottom: number }, size: { width: number; height: number }): { x: number; y: number } {
   const scale = Math.max(0.01, Math.min(
     Math.max(1, size.width - 108) / Math.max(area.right - area.left, 0.1),
