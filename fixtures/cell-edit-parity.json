@@ -1,0 +1,13 @@
+{
+  "snapshot": {
+    "source": "synthetic", "library": "synthetic", "cell": "placement", "view": "schematic", "revision": "synthetic",
+    "instances": [{"name": "I0", "library": "synthetic", "master": "device", "orientation": "R0", "xy": [1, 2], "bbox": [[0, 0], [4, 3]], "terminals": [{"name": "A", "net": "N", "xy": [2, 2], "source_pin_anchors": [[2, 2], [2, 3]]}]}],
+    "pins": [], "wires": [{"net": "N", "points": [[2, 2], [8, 2]]}]
+  },
+  "changes": [
+    {"op": "move-instance", "instance": "I0", "from_xy": [1, 2], "to_xy": [3, 4]},
+    {"op": "set-orientation", "instance": "I0", "from_orientation": "R0", "to_orientation": "R90"},
+    {"op": "flip-horizontal", "instance": "I0", "from_orientation": "R90", "to_orientation": "MXR90"}
+  ],
+  "expected": [{"name": "I0", "xy": [4, 4], "orientation": "MXR90", "bbox": [[2, 3], [5, 7]], "terminals": [{"name": "A", "net": "N", "xy": [4, 5], "source_pin_anchors": [[4, 5], [5, 5]]}]}]
+}
