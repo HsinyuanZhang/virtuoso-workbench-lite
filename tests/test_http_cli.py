@@ -123,10 +123,11 @@ def test_cli_preserves_bind_flags_and_bridge_options(monkeypatch, options, expec
     monkeypatch.setattr(
         cli.subprocess, "check_output", lambda *args, **kwargs: '{"network":{"IPAddress":"172.18.0.2"}}'
     )
-    monkeypatch.setattr(app, "read_snapshot", lambda *args: calls.append(args))
+    monkeypatch.setattr(app, "read_snapshot", lambda *args, **kwargs: calls.append((args, kwargs)))
     monkeypatch.setattr(sys, "argv", ["vwb", *options])
     app.main()
-    assert calls == [("examples", "amp", expected_host, 65432)]
+    metadata = {"include_symbol_metadata": True} if expected_host else {}
+    assert calls == [(("examples", "amp", expected_host, 65432), metadata)]
     assert instances[0].state_dir == tmp_path / ".workbench"
 
 

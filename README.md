@@ -14,7 +14,26 @@ and accept results. Agents use the local CLI for claims, plans, and results.
 
 `vwb symbols export --library <alias> --cell <cell> --view symbol --output <path>` reads only explicit symbol cells through Bridge. Repeat `--cell` for more cells. The export is read-only and atomic; the output path is required, and `--force` is required to replace a file. `vwb symbols inspect --file <path>` validates a package without Bridge. The versioned JSON Schema is packaged at `schemas/library-symbols-v1.json`; runtime validation is also strict. Run the synthetic demo with `python -m virtuoso_workbench serve --symbol-package fixtures/demo-symbols.json`. Packages are separate from request state and can be reused with different `--state-dir` values.
 
-Packages bind by library name, SHA-256 identity derived from the resolved path returned by `ddGetObj`, cell, and actual master view. The raw path is not stored or served. This identity binds an installation; it does not prove that library contents have not changed. The content digest excludes the timestamp and digest field. The server loads packages once at startup; restart it to load a newer export. No OA modification-time guarantee is made.
+Packages bind by library name, SHA-256 identity derived from the resolved path returned by `ddGetObj`, cell, and actual master view. The raw path is not stored or served. This identity binds an installation; it does not prove that library contents have not changed. The content digest excludes the timestamp and digest field. Configured packages load once at startup and always take priority; restart the server to load a newer configured export.
+
+After the first schematic render, the browser requests up to 32 distinct missing
+symbol masters once through same-origin `POST /api/symbols/cache`, with JSON
+`{"masters":[{"library":"devices","cell":"nmos","view":"symbol"}]}`.
+The server uses the existing read-only Bridge exporter and stores one
+`library-symbols-v1` package per library in `<state-dir>/symbol-cache/<library>.json`.
+A file lock and atomic replacement protect merged updates. A small `.json.meta`
+sidecar binds view modification times to the package digest. Each request checks
+the live library identity and symbol master-file mtime (view directory as fallback);
+identity changes discard the old contents, and changed or unavailable mtimes cause
+a new export. This runs on the next schematic load, not as a background OA watcher.
+No OA data is changed. Cache files are private local runtime data, not source fixtures.
+
+The response contains `packages` and per-library `errors`, with an 8 MiB response
+limit and the existing 8 MiB/256-symbol per-package limits. Old unrequested cells
+are evicted if needed to stay below 256 entries. Only symbol views are exported.
+Configured entries remain authoritative even when incomplete; cached entries fill
+only missing masters. Export failures leave the original rectangle and reason.
+Demo mode returns no cache entries and does not create the cache directory.
 
 Geometry uses x-right/y-up coordinates in OA user units. The optional package scale must be exactly `1`; the renderer does not scale OA coordinates. Exported line points, rectangles, polygons, ellipses, arcs, and static labels use the mapped OA attributes; other unverified shapes remain explicit incomplete geometry. Arcs store the full ellipse box and OA start and stop angles in radians, counterclockwise in the symbol frame. Nested instances also cause fallback. The renderer leaves `instance` and `pin` layer shapes out of the drawn artwork and its bounds. Dynamic labels are not evaluated: `cdsName()` and the NLP token `[@instanceName]` become instance-name templates. Other NLP and expression labels are omitted with a visible warning. Static text such as `W=(typ)` is preserved. Re-export an older package if it displays literal NLP tokens. Label font, height, orientation, and justification are displayed in a simplified form, not faithfully reproduced. The instance name is overlaid when no name template exists.
 
