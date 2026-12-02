@@ -9,7 +9,7 @@ import type { Finding } from "./checks";
 import { flippedOrientation } from "./orientation";
 import { applyChanges, rotate90, snap } from "./edit-model";
 import type { Change } from "./edit-model";
-import { EditSession } from "./edit-session";
+import { EditSession, protectPendingEdits } from "./edit-session";
 import { changeSummary } from "./change-summary";
 import { demoPackage, InstancePicker } from "./instance-picker";
 import { fetchMissingSymbols } from "./symbol-cache";
@@ -980,4 +980,5 @@ const libraryPanel = new LibraryPanel((library, cell, source) => {
 });
 element("show-libraries").addEventListener("click", () => { showView(true); void libraryPanel.show(); });
 element("show-schematic").addEventListener("click", () => showView(false));
+protectPendingEdits(() => session, window, document);
 open("/api/demo");

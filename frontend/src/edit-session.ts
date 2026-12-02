@@ -55,7 +55,7 @@ export class EditSession {
     this.pending = (async () => {
       try {
         const response = await fetch(this.path + (!changes.length ? `?revision=${this.revision}` : ""), {
-          method: changes.length ? "PUT" : "DELETE", headers: { "Content-Type": "application/json" },
+          method: changes.length ? "PUT" : "DELETE", keepalive: true, headers: { "Content-Type": "application/json" },
           ...(changes.length ? { body: JSON.stringify({ source: this.snapshot.source, expected_revision: this.revision, base_revision: this.base, view: this.snapshot.view, changes, author: "human" }) } : {}),
         });
         if (response.status === 409) this.conflict = true;
@@ -87,4 +87,24 @@ export class EditSession {
     this.changed();
   }
   dispose(): void { this.disposed = true; clearTimeout(this.timer); }
+}
+
+export function protectPendingEdits(current: () => EditSession | null, page: EventTarget, visibility: EventTarget & { readonly visibilityState: string }): () => void {
+  const flush = () => { void current()?.flush().catch(() => {}); };
+  const hidden = () => { if (visibility.visibilityState === "hidden") flush(); };
+  const warn = (event: Event) => {
+    const session = current();
+    if (session?.dirty || session?.busy) {
+      event.preventDefault();
+      (event as BeforeUnloadEvent).returnValue = "";
+    }
+  };
+  page.addEventListener("pagehide", flush);
+  visibility.addEventListener("visibilitychange", hidden);
+  page.addEventListener("beforeunload", warn);
+  return () => {
+    page.removeEventListener("pagehide", flush);
+    visibility.removeEventListener("visibilitychange", hidden);
+    page.removeEventListener("beforeunload", warn);
+  };
 }

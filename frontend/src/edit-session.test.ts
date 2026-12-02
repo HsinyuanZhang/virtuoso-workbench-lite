@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { EditSession } from "./edit-session";
+import { EditSession, protectPendingEdits } from "./edit-session";
 import data from "../../fixtures/cell-edit-parity.json";
 import type { Snapshot } from "./types";
 import type { Change } from "./edit-model";
@@ -8,6 +8,25 @@ const snapshot = data.snapshot as unknown as Snapshot;
 const change = data.changes[0] as Change;
 const reply = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+it.each(["pagehide", "visibilitychange"])("flushes queued changes with keepalive on %s and warns until saved", async (trigger) => {
+  const fetcher = vi.fn().mockResolvedValue(reply({ edit: { base_revision: snapshot.revision, changes: [change] }, revision: 1 }));
+  vi.stubGlobal("fetch", fetcher);
+  const session = new EditSession(snapshot, vi.fn());
+  const page = new EventTarget(), visibility = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+  const cleanup = protectPendingEdits(() => session, page, visibility);
+  session.update([change]);
+  const before = new Event("beforeunload", { cancelable: true });
+  page.dispatchEvent(before);
+  expect(before.defaultPrevented).toBe(true);
+  (trigger === "pagehide" ? page : visibility).dispatchEvent(new Event(trigger));
+  expect(fetcher).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ method: "PUT", keepalive: true }));
+  await session.flush();
+  const after = new Event("beforeunload", { cancelable: true });
+  page.dispatchEvent(after);
+  expect(after.defaultPrevented).toBe(false);
+  cleanup(); session.dispose();
+});
 
 it("loads, debounces and saves with the current revision, then deletes an empty edit", async () => {
   vi.useFakeTimers();
