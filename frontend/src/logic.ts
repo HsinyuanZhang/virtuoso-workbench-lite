@@ -1,6 +1,11 @@
 import type { Point, Snapshot, Extent, Scene, Device, Port, Terminal, Net, LibrarySymbolPackage } from "./types";
 import { resolveSymbol, symbolWorldPoints } from "./symbol-render";
 
+export function connectionRoute(ports: Port[]): Point[] {
+  const [a, b] = ports.map((port) => port.side === "symbol" ? port.position : port.xy ?? port.position);
+  return [a, [b[0], a[1]], b];
+}
+
 export function countLabel(count: number, singular: string): string {
   return `${count} ${singular}${count === 1 ? "" : "s"}`;
 }

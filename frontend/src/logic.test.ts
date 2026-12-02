@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
 import demoData from "../../src/virtuoso_workbench/demo.json";
-import { bounds, buildScene, collectNets, countLabel, segmentDistance } from "./logic";
+import { bounds, buildScene, collectNets, connectionRoute, countLabel, segmentDistance } from "./logic";
 import type { Snapshot } from "./types";
 
 const demo = { ...demoData, revision: "synthetic" } as unknown as Snapshot;
+
+it("routes from the clicked secondary symbol anchor and keeps real fallback terminal coordinates", () => {
+  const port = buildScene(demo).devices[0].ports[0];
+  expect(connectionRoute([
+    { ...port, side: "symbol", xy: [1, 1], position: [3, 4], anchorIndex: 1 },
+    { ...port, side: "symbol", xy: [2, 2], position: [8, 9], anchorIndex: 2 },
+  ])).toEqual([[3, 4], [8, 4], [8, 9]]);
+  expect(connectionRoute([{ ...port, xy: [1, 2], position: [3, 4] }, { ...port, xy: [5, 6], position: [7, 8] }]))
+    .toEqual([[1, 2], [5, 2], [5, 6]]);
+});
 
 describe("scene geometry", () => {
   it("preserves wire extents and places every device and terminal", () => {

@@ -1,5 +1,5 @@
 import "./workbench.css";
-import { buildScene, collectNets, countLabel, segmentDistance } from "./logic";
+import { buildScene, collectNets, connectionRoute, countLabel, segmentDistance } from "./logic";
 import type { Point, Port, Snapshot, State, Hit, LibrarySymbolPackage } from "./types";
 import { palette } from "./palette";
 import { parseRequest, parseResponse, sameTarget, setParameters } from "./requests";
@@ -776,8 +776,7 @@ element("add-connect").addEventListener("click", () => {
   if (state.endpoints.length !== 2 || saving) return;
   try {
     const [left, right] = state.endpoints.map((port) => ({ instance: port.instance, terminal: port.name }));
-    const [a, b] = state.endpoints.map((port) => port.xy ?? port.position);
-    commit([...draft, { op: "connect", endpoints: [left, right], points: [a, [b[0], a[1]], b] }]);
+    commit([...draft, { op: "connect", endpoints: [left, right], points: connectionRoute(state.endpoints) }]);
     state.endpoints = [];
     renderInspector();
     renderDraft();
