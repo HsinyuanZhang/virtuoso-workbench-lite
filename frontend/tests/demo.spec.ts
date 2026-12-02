@@ -46,6 +46,46 @@ async function screenshot(page: Page, info: TestInfo, name: string): Promise<voi
   await page.screenshot({ path: join(process.env.VWB_SCREENSHOT_DIR ?? info.outputDir, name), fullPage: true });
 }
 
+test("request approval is reachable by scrolling a short landscape board", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 400 });
+  await build(page);
+  const id = await save(page, true);
+  const claimed = agent(["claim", id]);
+  agent(["plan", id, "--token", claimed.request.claim.token, "--file", "-"], {
+    summary: "Review the synthetic connection before making any changes. ".repeat(20),
+    steps: ["Check connectivity.", "Apply approved changes in scratch OA."],
+    risks: "This synthetic plan is for UI verification only.",
+  });
+  await expect(page.locator("#request-status")).toHaveText("planned", { timeout: 15000 });
+  const board = page.locator(".board");
+  await page.locator(".board-header").hover();
+  await page.mouse.wheel(0, 1000);
+  await expect.poll(() => board.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  const approve = page.locator('[data-action="approve"]');
+  await approve.scrollIntoViewIfNeeded();
+  await expect(approve).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: join("../.artifacts", "cursor-short-approval.png"), fullPage: true });
+  await approve.click();
+  await expect(page.locator("#request-status")).toHaveText("approved");
+});
+
+test("Fit stays visible beside a long unbroken library name on narrow screens", async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 700 });
+  const library = "project_" + "x".repeat(120);
+  await page.route("**/api/demo", async (route) => {
+    const response = await route.fetch();
+    const snapshot = await response.json() as { library: string };
+    await route.fulfill({ json: { ...snapshot, library } });
+  });
+  await page.goto("/");
+  await expect(page.locator("#cell-path")).toHaveText(`${library} / schematic`);
+  const fit = page.getByRole("button", { name: "Fit", exact: true });
+  await expect(fit).toBeInViewport({ ratio: 1 });
+  await fit.click();
+  await expect(page.locator("#zoom-in")).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: join("../.artifacts", "cursor-narrow-fit.png"), fullPage: true });
+});
+
 test("demo request: draft, CLI plan, human approval, CLI result, and acceptance", async ({ page }, info) => {
   const errors: string[] = [];
   let creates = 0;

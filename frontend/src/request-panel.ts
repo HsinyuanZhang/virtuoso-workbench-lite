@@ -78,7 +78,9 @@ export class RequestPanel {
       const entry = node("li", ""), button = node("button", request.title);
       button.type = "button";
       button.setAttribute("aria-pressed", String(request.id === this.selectedId));
-      button.append(node("span", request.id), node("span", `${request.status} · ${request.claim?.agent ?? "Unclaimed"}${request.lease_expired ? " · lease expired" : ""}`), node("span", request.updated_at));
+      const badge = node("span", request.status, "state-badge");
+      badge.dataset.state = request.status;
+      button.append(node("span", request.id, "request-id"), badge, node("span", `${request.claim?.agent ?? "Unclaimed"}${request.lease_expired ? " · lease expired" : ""}`), node("span", request.updated_at));
       button.addEventListener("click", () => { void this.select(request.id); });
       entry.append(button);
       return entry;
@@ -91,8 +93,9 @@ export class RequestPanel {
     const previousComment = this.details.querySelector<HTMLTextAreaElement>("#decision-comment")?.value ?? "";
     const scroll = this.details.scrollTop;
     this.details.hidden = false;
-    this.details.replaceChildren(node("h2", request.title), node("p", `${request.id} · ${request.target.library}/${request.target.cell}/${request.target.view}`));
-    const status = node("p", request.status);
+    this.details.replaceChildren(node("h2", request.title), node("p", `${request.id} · ${request.target.library}/${request.target.cell}/${request.target.view}`, "request-target"));
+    const status = node("p", request.status, "state-badge");
+    status.dataset.state = request.status;
     status.id = "request-status";
     this.details.append(status);
     const section = (title: string, text: string): void => { this.details.append(node("h3", title), node("p", text || "Not provided.")); };
