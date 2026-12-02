@@ -111,7 +111,11 @@ def route(value: Any, maximum: int = 16) -> list[list[float]]:
 
 def transform_instance(selected: dict[str, Any], transform: Callable[[list[float]], list[float]]) -> None:
     raw = transform
-    transform = lambda point: [round(value, 6) for value in raw(point)]
+
+    def rounded(point: list[float]) -> list[float]:
+        return [round(value, 6) for value in raw(point)]
+
+    transform = rounded
     bbox = selected.get("bbox", [])
     if len(bbox) == 2:
         corners = [transform([x, y]) for x in (bbox[0][0], bbox[1][0]) for y in (bbox[0][1], bbox[1][1])]

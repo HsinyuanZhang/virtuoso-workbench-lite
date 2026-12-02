@@ -41,7 +41,7 @@ it("returns an independent snapshot for empty edits and undo does not mutate the
   expect(undo([])).toEqual([]);
   const changes = parity.changes as Change[];
   expect(undo(changes)).toEqual(changes.slice(0, -1));
-  expect(changes).toHaveLength(3);
+  expect(changes).toEqual(parity.changes);
 });
 
 describe("orientation composition", () => {

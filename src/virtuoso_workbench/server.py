@@ -450,7 +450,10 @@ class WorkbenchServer(ThreadingHTTPServer):
         if source == "demo":
             from .cli import read_master_terminals
 
-            master_reader = lambda change: read_master_terminals(change, None, 65432)
+            def demo_master(change: dict[str, Any]) -> list[str]:
+                return read_master_terminals(change, None, 65432)
+
+            return EditStore(self.state_dir / "edits", snapshot, demo_master)
         else:
             master_reader = getattr(self, "read_master", None)
         return EditStore(self.state_dir / "edits", snapshot, master_reader)
@@ -508,7 +511,10 @@ class WorkbenchServer(ThreadingHTTPServer):
         if source == "demo":
             from .cli import read_master_terminals
 
-            master_reader = lambda change: read_master_terminals(change, None, 65432)
+            def demo_master(change: dict[str, Any]) -> list[str]:
+                return read_master_terminals(change, None, 65432)
+
+            return RequestStore(self.state_dir, snapshot, demo_master)
         else:
             master_reader = getattr(self, "read_master", None)
         return RequestStore(self.state_dir, snapshot, master_reader)
