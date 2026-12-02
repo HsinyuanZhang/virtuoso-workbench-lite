@@ -12,6 +12,40 @@ Packages include all pin figures and their anchors. Every package anchor must ma
 
 The geometry attributes follow Cadence SKILL references: [polygons expose `points`](https://community.cadence.com/cadence_technology_forums/f/custom-ic-skill/28390/how-to-get-coordinates-of-polygons), and [ellipses use a bounding box](https://community.cadence.com/cadence_technology_forums/f/custom-ic-skill/62714/coordinates-bboxes-of-all-the-shapes-layers-in-a-layout-view). Cadence's [PCell discussion](https://community.cadence.com/cadence_technology_forums/f/custom-ic-skill/47249/pcell-creation-in-virtuoso-18-1) describes parameterized subMasters, while the [cellview attribute discussion](https://community.cadence.com/cadence_technology_forums/f/custom-ic-skill/40982/attribute-inside-cellview) documents `superMaster` as a cellview attribute. The package checks that link conservatively; its presence on real PDK symbol masters has not been verified.
 
+## Cell edit proposals
+
+Use `vwb edit list` to find cells with edit proposals.
+Use `vwb edit show --library L --cell C` to read one proposal as JSON.
+The file is `<state-dir>/edits/<library>/<cell>.json`.
+Its schema is `virtuoso-workbench/cell-edit-v1`.
+It stores the target, snapshot base_revision, edit revision, updated_at,
+updated_by, changes, and up to 20 previous versions. The file limit is 2 MiB.
+The CLI has no command to write an edit.
+
+Read a new snapshot and compare its revision with base_revision.
+Include the proposed changes in a design request and submit a plan.
+Apply the operations through Bridge only after plan approval.
+The edit file does not grant approval and does not change OA.
+Read the proposal again before execution. Stop if its edit revision changed.
+
+Operations run in list order. An added instance can be used by later operations.
+Do not use a removed instance name again in the same list.
+move-instance has instance, from_xy, and to_xy.
+set-orientation has instance, from_orientation, and to_orientation.
+Keep flip-horizontal for a horizontal mirror.
+remove-wire selects one snapshot wire by its exact net and points.
+add-instance can include xy and orientation.
+connect can include a route with 2 to 16 points.
+Coordinates must be finite numbers within +/-1000000.
+Moved instances keep their old wires in place, as in Virtuoso.
+After the approved request is complete, update the cell note with `vwb note set`.
+
+The HTTP edit API uses expected_revision to prevent lost updates.
+A discarded edit remains a tombstone with a higher revision and history.
+GET returns edit:null with that revision. Use it for the next expected_revision.
+Library inventory responses are cached. Add ?refresh=1 to query live metadata.
+Each cell includes has_symbol for master selection.
+
 ## Boundary and safety
 
 This tool tracks requests.

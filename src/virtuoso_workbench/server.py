@@ -12,6 +12,7 @@ import tempfile
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock
 from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -19,6 +20,7 @@ from .checks import check_preview, connectivity_checks
 from .symbols import SymbolPackageError, decode_bridge_skill_output, library_identity, parse_skill_value
 
 if TYPE_CHECKING:
+    from .edits import EditStore
     from .notes import NoteStore
     from .requests import RequestStore
 
@@ -429,6 +431,23 @@ class WorkbenchServer(ThreadingHTTPServer):
     notes_dir: Path | None = None
     library_reader: Callable[[str | None], dict[str, Any]] | None = None
     symbol_reader: Callable[[Any], dict[str, Any]] | None = None
+    bridge_configured = True
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self.inventory_cache: dict[str | None, dict[str, Any]] = {}
+        self.inventory_lock = Lock()
+        super().__init__(*args, **kwargs)
+
+    def edit_store(self) -> EditStore:
+        from .edits import EditStore
+        from .libraries import read_demo_snapshot
+
+        def snapshot(library: str, cell: str) -> dict[str, Any]:
+            if self.bridge_configured:
+                return self.read_live(library, cell)
+            return read_demo_snapshot(self.demo, library, cell)
+
+        return EditStore(self.state_dir / "edits", snapshot, getattr(self, "read_master", None))
 
     def cached_symbols(self, payload: Any) -> dict[str, Any]:
         from .symbol_cache import SymbolCache
@@ -437,12 +456,29 @@ class WorkbenchServer(ThreadingHTTPServer):
             return self.symbol_reader(payload)
         return SymbolCache(self.state_dir / "symbol-cache", None, 65432).fetch(payload)
 
-    def library_inventory(self, library: str | None = None) -> dict[str, Any]:
-        from .libraries import read_cells, read_libraries
+    def library_inventory(self, library: str | None = None, refresh: bool = False) -> dict[str, Any]:
+        from .libraries import bounded, read_cells, read_libraries
+        from .requests import name
 
-        if self.library_reader:
-            return self.library_reader(library)
-        return read_libraries(None, 65432) if library is None else read_cells(library, None, 65432)
+        if library is not None:
+            name(library)
+        with self.inventory_lock:
+            if refresh or library not in self.inventory_cache:
+                value = (
+                    self.library_reader(library)
+                    if self.library_reader
+                    else (read_libraries(None, 65432) if library is None else read_cells(library, None, 65432))
+                )
+                if library is not None:
+                    value = {
+                        **value,
+                        "cells": [
+                            {**cell, "has_symbol": any(view["name"] == "symbol" for view in cell["views"])}
+                            for cell in value["cells"]
+                        ],
+                    }
+                self.inventory_cache[library] = bounded(value)
+            return self.inventory_cache[library]
 
     def note_store(self) -> NoteStore:
         from .notes import NoteStore
@@ -484,7 +520,7 @@ class Handler(BaseHTTPRequestHandler):
         if not re.fullmatch(r"(localhost|127\.0\.0\.1)(:\d+)?", host):
             raise WorkbenchError("Connect through a loopback URL.", HTTPStatus.FORBIDDEN)
         origin = self.headers.get("Origin")
-        if self.command == "POST" and origin != f"http://{host}":
+        if self.command in ("POST", "PUT", "DELETE") and origin != f"http://{host}":
             raise WorkbenchError("A same-origin browser request is required.", HTTPStatus.FORBIDDEN)
 
     def send(self, status: HTTPStatus, content: bytes, content_type: str) -> None:
@@ -503,11 +539,23 @@ class Handler(BaseHTTPRequestHandler):
     def route(self) -> None:
         self.check_origin()
         target = urlsplit(self.path)
+        edit_path = re.fullmatch(r"/api/edits/([^/]+)/([^/]+)", target.path)
+        if edit_path and self.command in ("GET", "PUT", "DELETE"):
+            return self.edit_route(unquote(edit_path[1]), unquote(edit_path[2]), target.query)
         if self.command == "GET":
             if target.path == "/api/libraries":
-                return self.send_json(self.server.library_inventory())
+                return self.send_json(
+                    self.server.library_inventory(
+                        refresh=parse_qs(target.query, max_num_fields=1).get("refresh") == ["1"]
+                    )
+                )
             if re.fullmatch(r"/api/libraries/[^/]+", target.path):
-                return self.send_json(self.server.library_inventory(unquote(target.path.rsplit("/", 1)[1])))
+                return self.send_json(
+                    self.server.library_inventory(
+                        unquote(target.path.rsplit("/", 1)[1]),
+                        refresh=parse_qs(target.query, max_num_fields=1).get("refresh") == ["1"],
+                    )
+                )
             if target.path == "/api/notes":
                 query = parse_qs(target.query, max_num_fields=2)
                 return self.send_json(
@@ -540,6 +588,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 raise WorkbenchError("Page not found.", HTTPStatus.NOT_FOUND)
             return self.send_json({**snapshot, "revision": revision(snapshot), "checks": connectivity_checks(snapshot)})
+        if self.command != "POST":
+            raise WorkbenchError("Page not found.", HTTPStatus.NOT_FOUND)
         action = re.fullmatch(r"/api/requests/([^/]+)/(submit|cancel|approve|revise|reject|accept)", target.path)
         if target.path not in ("/api/requests", "/api/check", "/api/notes", "/api/symbols/cache") and not action:
             raise WorkbenchError("Page not found.", HTTPStatus.NOT_FOUND)
@@ -592,6 +642,30 @@ class Handler(BaseHTTPRequestHandler):
             )
         return self.send_json({"ok": True, "request": store.create(payload)}, HTTPStatus.CREATED)
 
+    def edit_route(self, library: str, cell: str, query: str) -> None:
+        from .requests import RequestError
+
+        store = self.server.edit_store()
+        if self.command == "GET":
+            return self.send_json(store.show(library, cell))
+        if self.command == "DELETE":
+            try:
+                values = parse_qs(query, max_num_fields=1).get("revision", [])
+            except ValueError:
+                raise RequestError("Supply one edit revision.") from None
+            if len(values) != 1 or not re.fullmatch(r"[0-9]{1,18}", values[0]):
+                raise RequestError("Supply a nonnegative edit revision.")
+            if self.headers.get("Content-Length", "0") != "0":
+                raise RequestError("Discard requests must not include a body.")
+            return self.send_json(store.delete(library, cell, int(values[0])))
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            raise RequestError("Invalid content length.") from None
+        if not 1 <= length <= 65536 or self.headers.get_content_type() != "application/json":
+            raise RequestError("Send a JSON edit of at most 65536 bytes.")
+        return self.send_json(store.save(library, cell, json.loads(self.rfile.read(length))))
+
     def dispatch(self) -> None:
         from .requests import RequestError
 
@@ -612,6 +686,8 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = dispatch
     do_POST = dispatch
+    do_PUT = dispatch
+    do_DELETE = dispatch
 
 
 def main() -> None:

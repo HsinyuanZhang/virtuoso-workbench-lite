@@ -41,6 +41,41 @@ All pin figures and their anchor points are packaged. A live symbol resolves onl
 
 The demo leaves `MN2` at `R0` even though its snapshot terminal coordinates are mirrored. It intentionally uses the rectangle fallback; the package does not rewrite demo orientation or connectivity.
 
+## Cell edit proposals (backend API)
+
+Cell edits are local proposals, not OA changes. The backend stores one file at
+`<state-dir>/edits/<library>/<cell>.json` with schema
+`virtuoso-workbench/cell-edit-v1`, library, cell, view, snapshot `base_revision`,
+edit `revision`, `updated_at`, `updated_by`, and ordered `changes`. Atomic writes
+and a per-cell `flock` protect updates. Files are limited to 2 MiB and retain up
+to 20 previous versions. The existing browser editor is not wired to this API yet.
+
+- `GET /api/edits/<library>/<cell>` returns `{edit, revision}`. A missing or
+  discarded edit has `edit: null`; revision is initially zero and never resets.
+- Same-origin `PUT /api/edits/<library>/<cell>` takes
+  `{expected_revision, base_revision, view, changes, author}`. Both the edit
+  revision and current schematic revision must match; otherwise it returns 409.
+  The body limit remains 65536 bytes. Changes are validated against the snapshot.
+- Same-origin `DELETE /api/edits/<library>/<cell>?revision=N` discards the edit.
+  It writes a tombstone with an incremented revision and a history entry, so an
+  old writer cannot recreate the edit with a stale revision.
+- Agents can only read through `vwb edit list` and
+  `vwb edit show --library L --cell C` (JSON output). There is no edit-write CLI.
+
+Design-request schema v1 also accepts `move-instance` (`instance`, `from_xy`,
+`to_xy`), `set-orientation` (`instance`, `from_orientation`, `to_orientation`),
+and `remove-wire` (`net`, exact snapshot `points`, 2–4096 points). `add-instance`
+can include `xy` and `orientation`; `connect` can include a route of 2–16 points.
+Coordinates must be finite and within ±1000000. Existing requests and
+`flip-horizontal` keep their meaning. Operations run in order: a new instance
+can be connected later in the list, but removed instance names cannot be reused
+in that list. Moving or rotating an instance transforms its terminals, not its
+wires. Moved instances keep their old wires in place, as in Virtuoso.
+
+Library inventory endpoints cache successful responses in memory. Add
+`?refresh=1` to `/api/libraries` or `/api/libraries/<library>` to query again.
+Each cell includes `has_symbol` as well as its view list for a future picker.
+
 ## Browser workflow
 
 ### Library overview and cell notes
