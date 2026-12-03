@@ -7,6 +7,9 @@ import packageData from "../../fixtures/demo-symbols.json" with { type: "json" }
 import { buildScene } from "../src/logic";
 import { flipPreview, toggleFlip } from "../src/orientation";
 import type { LibrarySymbolPackage, Point, Snapshot, SymbolPrimitive } from "../src/types";
+import { clearDemoEdit } from "./edit-helpers";
+
+test.beforeEach(async ({ request }) => { await clearDemoEdit(request); });
 
 const symbols = packageData as unknown as LibrarySymbolPackage;
 
@@ -50,7 +53,7 @@ function findPort(snapshot: Snapshot, name: string, terminal: string, packages: 
 }
 
 async function fingerprint(page: import("@playwright/test").Page) {
-  return page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+  return page.locator("#schematic").evaluate((canvas: HTMLCanvasElement) => {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas context is unavailable.");
     const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -97,18 +100,18 @@ test("resolved artwork is selectable, flip preview stays aligned, and draft topo
 
   const snapshot = await page.evaluate(async () => await (await fetch("/api/demo")).json()) as Snapshot;
   const scene = buildScene(snapshot, [symbols]);
-  const size = await page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => ({ width: canvas.clientWidth, height: canvas.clientHeight }));
+  const size = await page.locator("#schematic").evaluate((canvas: HTMLCanvasElement) => ({ width: canvas.clientWidth, height: canvas.clientHeight }));
   const overview = page.locator("#topology-overview");
   await page.getByRole("button", { name: /VDD/ }).first().click();
   const membership = await overview.textContent();
   const originalAnchor = findPort(snapshot, "MP1", "G", [symbols]).position;
-  await page.locator("canvas").click({ position: canvasPoint(originalAnchor, scene.area, size) });
+  await page.locator("#schematic").click({ position: canvasPoint(originalAnchor, scene.area, size) });
   await expect(page.locator("#endpoints")).toContainText("MP1.G");
   const wire = snapshot.wires.find((entry) => entry.net === "VDD");
   if (!wire || wire.points.length < 2) throw new Error("Missing VDD wire fixture.");
   const midpoint: Point = [(wire.points[0][0] + wire.points[1][0]) / 2, (wire.points[0][1] + wire.points[1][1]) / 2];
   const sample = canvasPoint(midpoint, scene.area, size);
-  const wirePixelBefore = await page.locator("canvas").evaluate((canvas: HTMLCanvasElement, point: { x: number; y: number }) => {
+  const wirePixelBefore = await page.locator("#schematic").evaluate((canvas: HTMLCanvasElement, point: { x: number; y: number }) => {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas context is unavailable.");
     const ratio = window.devicePixelRatio || 1;
@@ -122,7 +125,7 @@ test("resolved artwork is selectable, flip preview stays aligned, and draft topo
   const change = toggleFlip([], snapshot, "MP1");
   const preview = flipPreview(snapshot, change);
   const mirroredAnchor = findPort(preview, "MP1", "G", [symbols]).position;
-  const wirePixelAfter = await page.locator("canvas").evaluate((canvas: HTMLCanvasElement, point: { x: number; y: number }) => {
+  const wirePixelAfter = await page.locator("#schematic").evaluate((canvas: HTMLCanvasElement, point: { x: number; y: number }) => {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas context is unavailable.");
     const ratio = window.devicePixelRatio || 1;
@@ -130,17 +133,17 @@ test("resolved artwork is selectable, flip preview stays aligned, and draft topo
   }, sample);
   expect(wirePixelAfter).toEqual(wirePixelBefore);
 
-  await page.locator("canvas").click({ position: canvasPoint(mirroredAnchor, scene.area, size) });
+  await page.locator("#schematic").click({ position: canvasPoint(mirroredAnchor, scene.area, size) });
   await expect(page.locator("#endpoints")).not.toContainText("MP1.G");
-  await page.locator("canvas").click({ position: canvasPoint(mirroredAnchor, scene.area, size) });
+  await page.locator("#schematic").click({ position: canvasPoint(mirroredAnchor, scene.area, size) });
   const otherAnchor = findPort(preview, "MP2", "G", [symbols]).position;
-  await page.locator("canvas").click({ position: canvasPoint(otherAnchor, scene.area, size) });
+  await page.locator("#schematic").click({ position: canvasPoint(otherAnchor, scene.area, size) });
   await expect(page.locator("#endpoints")).toContainText("MP1.G");
   await expect(page.locator("#endpoints")).toContainText("MP2.G");
   await expect(page.locator("#wire-status")).toContainText("Review this proposed connection");
 
   await page.getByRole("button", { name: "Flip left-right", exact: true }).click();
-  await page.locator("canvas").click({ position: canvasPoint(originalAnchor, scene.area, size) });
+  await page.locator("#schematic").click({ position: canvasPoint(originalAnchor, scene.area, size) });
   await expect(page.locator("#endpoints")).not.toContainText("MP1.G");
 });
 
@@ -166,7 +169,7 @@ test("the canvas reverses a symbol arc when the instance is flipped", async ({ p
   await page.route("**/api/symbols", (route) => route.fulfill({ json: { packages: [withArc] } }));
   await page.goto("/");
   await expect(page.locator("#symbol-status")).toContainText("resolved");
-  const canvas = page.locator("canvas");
+  const canvas = page.locator("#schematic");
   await expect(canvas).toHaveAttribute("data-arc-directions", /^L+$/);
   await canvas.evaluate((element) => { delete (element as HTMLCanvasElement).dataset.arcDirections; });
   await page.getByRole("button", { name: "Flip left-right", exact: true }).click();
@@ -180,7 +183,7 @@ test("visible wires stay selectable inside resolved symbols but not fallback rec
   await expect(page.locator("#symbol-status")).toContainText("resolved");
   const snapshot = await page.evaluate(async () => await (await fetch("/api/demo")).json()) as Snapshot;
   const scene = buildScene(snapshot, [symbols]);
-  const size = await page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => ({ width: canvas.clientWidth, height: canvas.clientHeight }));
+  const size = await page.locator("#schematic").evaluate((canvas: HTMLCanvasElement) => ({ width: canvas.clientWidth, height: canvas.clientHeight }));
   const point: Point = [-5.05, 5.5];
   const device = scene.devices.find((entry) => entry.instance.name === "MP1");
   if (!device) throw new Error("Missing resolved PMOS instance.");
@@ -189,14 +192,14 @@ test("visible wires stay selectable inside resolved symbols but not fallback rec
   expect(point[1]).toBeGreaterThan(device.hitBounds.bottom);
   expect(point[1]).toBeLessThan(device.hitBounds.top);
   const sample = canvasPoint(point, scene.area, size);
-  const pixel = await page.locator("canvas").evaluate((canvas: HTMLCanvasElement, position: { x: number; y: number }) => {
+  const pixel = await page.locator("#schematic").evaluate((canvas: HTMLCanvasElement, position: { x: number; y: number }) => {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas context is unavailable.");
     const ratio = window.devicePixelRatio || 1;
     return [...context.getImageData(Math.round(position.x * ratio), Math.round(position.y * ratio), 1, 1).data];
   }, sample);
   expect(pixel[2]).toBeGreaterThan(pixel[0]);
-  await page.locator("canvas").click({ position: sample });
+  await page.locator("#schematic").click({ position: sample });
   await expect(page.locator("#topology-overview")).toContainText("SYMBOL_SPAN");
 
   const fallbackPage = await page.context().newPage();
@@ -205,14 +208,14 @@ test("visible wires stay selectable inside resolved symbols but not fallback rec
   await fallbackPage.goto(new URL("/", page.url()).toString());
   const fallbackSnapshot = await fallbackPage.evaluate(async () => await (await fetch("/api/demo")).json()) as Snapshot;
   const fallbackScene = buildScene(fallbackSnapshot, []);
-  const fallbackSize = await fallbackPage.locator("canvas").evaluate((canvas: HTMLCanvasElement) => ({ width: canvas.clientWidth, height: canvas.clientHeight }));
+  const fallbackSize = await fallbackPage.locator("#schematic").evaluate((canvas: HTMLCanvasElement) => ({ width: canvas.clientWidth, height: canvas.clientHeight }));
   const fallbackDevice = fallbackScene.devices.find((entry) => entry.instance.name === "MP1");
   if (!fallbackDevice) throw new Error("Missing fallback PMOS instance.");
   expect(point[0]).toBeGreaterThan(fallbackDevice.hitBounds.left);
   expect(point[0]).toBeLessThan(fallbackDevice.hitBounds.right);
   expect(point[1]).toBeGreaterThan(fallbackDevice.hitBounds.bottom);
   expect(point[1]).toBeLessThan(fallbackDevice.hitBounds.top);
-  await fallbackPage.locator("canvas").click({ position: canvasPoint(point, fallbackScene.area, fallbackSize) });
+  await fallbackPage.locator("#schematic").click({ position: canvasPoint(point, fallbackScene.area, fallbackSize) });
   await expect(fallbackPage.locator("#topology-overview")).not.toContainText("SYMBOL_SPAN");
   await fallbackPage.close();
 });

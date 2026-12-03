@@ -14,6 +14,7 @@ from typing import Any, Callable, NoReturn
 
 from . import server as app
 from .checks import check_preview, connectivity_checks
+from .edits import EditStore
 from .libraries import read_cells, read_demo_snapshot, read_libraries, reference_root
 from .notes import NoteStore
 from .requests import AGENT, HUMAN, SCHEMA, RequestError, RequestStore, obj, os_user, text
@@ -106,6 +107,12 @@ def parser() -> Parser:
             message.add_argument("--message", help="Cell note text (at most 500 Unicode code points).")
             message.add_argument("--file", type=Path, help="Read cell note text (at most 500 Unicode code points).")
             note.add_argument("--base-revision", type=int)
+    edits = commands.add_parser("edit", parents=[common])
+    edit_actions = edits.add_subparsers(dest="edit_action", required=True)
+    edit_actions.add_parser("list", parents=[common])
+    show = edit_actions.add_parser("show", parents=[common])
+    show.add_argument("--library", required=True)
+    show.add_argument("--cell", required=True)
     return root
 
 
@@ -122,6 +129,12 @@ def read_file(filename: str) -> Any:
 
 def read_master_terminals(change: dict[str, Any], host: str | None, port: int) -> list[str]:
     if not host:
+        inventory = read_cells(change["library"], None, port)
+        if change.get("view", "symbol") == "symbol" and any(
+            cell["name"] == change["cell"] and any(view["name"] == "symbol" for view in cell["views"])
+            for cell in inventory["cells"]
+        ):
+            return ["IN", "OUT"]
         raise RequestError("Cannot validate an unknown master without a Bridge endpoint.")
     from virtuoso_bridge import VirtuosoClient, decode_skill_output
 
@@ -279,6 +292,14 @@ def import_handoff(payload: Any, store: RequestStore) -> dict[str, Any]:
 
 
 def execute(arguments: argparse.Namespace, parse: Parser) -> None:
+    if arguments.command == "edit":
+        edits = EditStore(arguments.state_dir.resolve() / "edits")
+        emit(
+            {"ok": True, "edits": edits.list()}
+            if arguments.edit_action == "list"
+            else {"ok": True, **edits.show(arguments.library, arguments.cell)}
+        )
+        return
     if arguments.command == "note":
         notes = NoteStore(arguments.notes_dir or arguments.state_dir.resolve() / "notes")
         if arguments.note_action == "list":
@@ -332,6 +353,7 @@ def execute(arguments: argparse.Namespace, parse: Parser) -> None:
             server.notes_dir = arguments.notes_dir
             server.library_reader = library_reader
             server.symbol_reader = symbol_reader
+            server.bridge_configured = bool(arguments.bridge_host or arguments.bridge_docker)
             if store.master_reader:
                 server.read_master = store.master_reader
             emit({"ok": True, "url": f"http://127.0.0.1:{server.server_port}"})

@@ -1,6 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
+import { clearDemoEdit } from "./edit-helpers";
+
+test.beforeEach(async ({ request }) => { await clearDemoEdit(request); });
 
 test.use({ timezoneId: "America/New_York", locale: "en-US" });
 

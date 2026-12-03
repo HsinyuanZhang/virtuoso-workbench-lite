@@ -43,8 +43,9 @@ export function flipPreview(snapshot: Snapshot, changes: DraftChange[]): Snapsho
       if (change.from_orientation !== instance.orientation || flippedOrientation(instance.orientation) !== change.to_orientation) throw new Error("The flip does not match the current orientation.");
       const bbox: Point[] = instance.bbox.map(([x, y]): Point => [x, y]);
       instance = { ...instance, orientation: change.to_orientation };
-      if (bbox.length !== 2) continue;
-      const mirror = (point: Point): Point => [bbox[0][0] + bbox[1][0] - point[0], point[1]];
+      if (bbox.length !== 2 && !instance.xy) continue;
+      const centerTwice = bbox.length === 2 ? bbox[0][0] + bbox[1][0] : 2 * instance.xy![0];
+      const mirror = (point: Point): Point => [Math.round((centerTwice - point[0]) * 1e6) / 1e6, point[1]];
       instance = { ...instance, xy: instance.xy ? mirror(instance.xy) : null,
         bbox,
         terminals: instance.terminals.map((terminal) => ({

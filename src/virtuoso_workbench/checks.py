@@ -161,10 +161,10 @@ def connectivity_checks(snapshot: dict[str, Any], tolerance: float | None = None
 
 
 def check_preview(payload: Any, snapshot: dict[str, Any]) -> dict[str, Any]:
-    from .requests import RequestError, apply_changes, obj, text
+    from .requests import RequestError, apply_changes, items, name, obj, point, route, terminal_name, text
     from .server import revision
 
-    obj(payload, ("target", "revision", "changes"))
+    obj(payload, ("target", "revision", "changes"), ("derived",))
     target = obj(payload["target"], ("source", "library", "cell", "view"))
     for key in target:
         text(target[key], key, 128, 1)
@@ -173,6 +173,36 @@ def check_preview(payload: Any, snapshot: dict[str, Any]) -> dict[str, Any]:
     if payload["revision"] != revision(snapshot):
         raise RequestError("The schematic changed. Read a new snapshot.", "stale-revision", 6)
     _, preview = apply_changes(payload["changes"], snapshot, preview=True)
+    if "derived" in payload:
+        derived = payload["derived"]
+        if not isinstance(derived, dict) or any(derived.get(key) != snapshot[key] for key in target):
+            raise RequestError("Derived checks must use the same target.")
+        selected = {entry["name"]: entry for entry in preview["instances"]}
+        instances = items(derived.get("instances"), 10000, 0)
+        if len(instances) != len(selected) or {
+            entry.get("name") for entry in instances if isinstance(entry, dict)
+        } != set(selected):
+            raise RequestError("Derived instance names must match the edit.")
+        for entry in instances:
+            current = selected[entry["name"]]
+            if entry.get("orientation") != current["orientation"]:
+                raise RequestError("Derived orientations must match the edit.")
+            current["xy"] = point(entry["xy"]) if entry.get("xy") is not None else None
+            current["bbox"] = [point(p) for p in items(entry.get("bbox"), 2, 0)]
+            terminals = []
+            for pin in items(entry.get("terminals"), 256, 0):
+                obj(pin, ("name", "net", "xy"), ("source_pin_anchors",))
+                terminal_name(pin["name"])
+                if pin["net"] is not None:
+                    name(pin["net"])
+                terminals.append(
+                    {"name": pin["name"], "net": pin["net"], "xy": point(pin["xy"]) if pin["xy"] is not None else None}
+                )
+            current["terminals"] = terminals
+        preview["wires"] = []
+        for wire in items(derived.get("wires"), 10000, 0):
+            obj(wire, ("net", "points"))
+            preview["wires"].append({"net": name(wire["net"]), "points": route(wire["points"], 4096)})
     return {
         "ok": True,
         "revision": revision(snapshot),

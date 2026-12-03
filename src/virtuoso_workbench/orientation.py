@@ -34,18 +34,25 @@ def flipped_orientation(orientation: str) -> str:
 def flip_instance(instance: dict[str, Any]) -> None:
     instance["orientation"] = flipped_orientation(instance["orientation"])
     bbox = instance.get("bbox", [])
-    if len(bbox) != 2:
+    if len(bbox) == 2:
+        center_twice = bbox[0][0] + bbox[1][0]
+    elif instance.get("xy") is not None:
+        center_twice = 2 * instance["xy"][0]
+    else:
         return
-    center_twice = bbox[0][0] + bbox[1][0]
 
     def mirror(point: list[float]) -> list[float]:
         return [center_twice - point[0], point[1]]
 
     reflected = [mirror(point) for point in bbox]
-    instance["bbox"] = [
-        [min(point[axis] for point in reflected) for axis in (0, 1)],
-        [max(point[axis] for point in reflected) for axis in (0, 1)],
-    ]
+    instance["bbox"] = (
+        [
+            [min(point[axis] for point in reflected) for axis in (0, 1)],
+            [max(point[axis] for point in reflected) for axis in (0, 1)],
+        ]
+        if reflected
+        else []
+    )
     if instance.get("xy") is not None:
         instance["xy"] = mirror(instance["xy"])
     for terminal in instance["terminals"]:

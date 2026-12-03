@@ -1,13 +1,17 @@
 import "./workbench.css";
-import { buildScene, collectNets, countLabel, segmentDistance } from "./logic";
+import { buildScene, collectNets, connectionRoute, countLabel, segmentDistance } from "./logic";
 import type { Point, Port, Snapshot, State, Hit, LibrarySymbolPackage } from "./types";
 import { palette } from "./palette";
-import { appendChange, buildDraft, draftEndpointNets, parseRequest, parseResponse, sameTarget, setParameters } from "./requests";
-import type { DraftChange } from "./requests";
+import { parseRequest, parseResponse, sameTarget, setParameters } from "./requests";
 import { RequestPanel, requestApi } from "./request-panel";
 import { parseFindings, previewChecks } from "./checks";
 import type { Finding } from "./checks";
-import { flipPreview, toggleFlip } from "./orientation";
+import { flippedOrientation } from "./orientation";
+import { applyChanges, rotate90, snap } from "./edit-model";
+import type { Change } from "./edit-model";
+import { EditSession, protectPendingEdits } from "./edit-session";
+import { changeSummary } from "./change-summary";
+import { demoPackage, InstancePicker } from "./instance-picker";
 import { fetchMissingSymbols } from "./symbol-cache";
 import { resolveSymbol, transformSymbolArc, transformSymbolPoint, visibleSymbolPrimitives } from "./symbol-render";
 import { LibraryPanel } from "./library-panel";
@@ -36,8 +40,10 @@ function element(id: string): HTMLElement;
 function element(id: string): HTMLElement {
   return document.getElementById(id)!;
 }
-const canvas = element("schematic");
-const context = canvas.getContext("2d")!;
+const editCanvas = element("schematic");
+const originalCanvas = document.getElementById("original-schematic") as HTMLCanvasElement;
+let canvas = editCanvas;
+let context = canvas.getContext("2d")!;
 const state: State = {
   snapshot: null,
   scene: null,
@@ -51,7 +57,17 @@ const state: State = {
   request: 0,
 };
 const colors = { wire: palette.blue, active: palette.white, dim: palette.blue, selected: palette.white, text: palette.white, muted: palette.white };
-let draft: DraftChange[] = [];
+let draft: Change[] = [];
+let original: Snapshot | null = null;
+let session: EditSession | null = null;
+let history: Change[][] = [];
+let future: Change[][] = [];
+let tool: "Select" | "Move" | "Wire" | "Place" = "Select";
+let moving: string | null = null;
+let placement: Extract<Change, { op: "add-instance" }> | null = null;
+let cursor: Point = [0, 0];
+let selectedWire: number | null = null;
+let applyingError = "";
 let saving = false;
 const requests = new RequestPanel(() => draw(), message);
 let snapshotFindings: Finding[] = [];
@@ -93,9 +109,9 @@ function renderFindings(label: string, error = false): void {
 }
 
 function refreshChecks(): void {
-  if (!state.snapshot) return;
-  const { source, library, cell, view, revision } = state.snapshot;
-  const payload = { target: { source, library, cell, view }, revision, changes: draft };
+  if (!original) return;
+  const { source, library, cell, view, revision } = original;
+  const payload = { target: { source, library, cell, view }, revision, changes: draft, derived: state.snapshot };
   const key = JSON.stringify(payload);
   if (key === lastCheckKey) return;
   lastCheckKey = key;
@@ -215,7 +231,7 @@ function highlightedPort(port: Port): boolean {
   return isEndpoint(port) || (activeFinding?.instance === port.instance && activeFinding.terminal === port.name) || requestChanges().some((change) => change.op === "connect" && change.endpoints.some((end) => end.instance === port.instance && end.terminal === port.name));
 }
 
-function draw() {
+function drawArtwork() {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   const ratio = window.devicePixelRatio || 1;
@@ -358,6 +374,133 @@ function draw() {
   }
 }
 
+function draw(): void {
+  const snapshot = state.snapshot, scene = state.scene;
+  const selected = { instance: state.instance, net: state.net, endpoints: state.endpoints, finding: activeFinding };
+  try {
+    if (snapshot && (moving || placement)) {
+      const ghost: Change | null = placement ? { ...placement, xy: cursor } : moving ? {
+        op: "move-instance", instance: moving, from_xy: snapshot.instances.find((entry) => entry.name === moving)?.xy ?? cursor, to_xy: cursor,
+      } : null;
+      if (ghost) { state.snapshot = applyChanges(snapshot, [ghost], symbolPackages); state.scene = buildScene(state.snapshot, symbolPackages); }
+    }
+    canvas = editCanvas; context = canvas.getContext("2d")!;
+    drawArtwork();
+    const outlines = element("edit-outlines");
+    const changed = new Set(draft.flatMap((change) => "instance" in change ? [change.instance] : change.op === "add-instance" ? [change.name] : []));
+    if (moving) changed.add(moving);
+    if (placement) changed.add(placement.name);
+    outlines.replaceChildren(...state.hits.flatMap((hit) => {
+      if (hit.kind !== "device" || !changed.has(hit.instance)) return [];
+      const box = item("div", "", "edit-outline");
+      Object.assign(box.style, { left: `${hit.left - 4}px`, top: `${hit.top - 4}px`, width: `${hit.right - hit.left + 8}px`, height: `${hit.bottom - hit.top + 8}px` });
+      box.dataset.instance = hit.instance;
+      return [box];
+    }));
+    const editHits = state.hits;
+    if (original && originalCanvas.clientWidth) {
+      canvas = originalCanvas; context = canvas.getContext("2d")!;
+      state.snapshot = original; state.scene = buildScene(original, symbolPackages);
+      state.instance = null; state.net = null; state.endpoints = []; activeFinding = null;
+      drawArtwork();
+    }
+    state.hits = editHits;
+  } finally {
+    canvas = editCanvas; context = canvas.getContext("2d")!;
+    state.snapshot = snapshot; state.scene = scene;
+    state.instance = selected.instance; state.net = selected.net; state.endpoints = selected.endpoints; activeFinding = selected.finding;
+  }
+}
+
+function commit(changes: Change[], record = true): void {
+  if (!original || !session || saving) return;
+  if (session.stale || session.conflict) throw new Error("Reload or discard this edit first.");
+  applyChanges(original, changes, symbolPackages);
+  if (record) { history.push(structuredClone(draft)); future = []; }
+  moving = null; placement = null; selectedWire = null;
+  session.update(changes);
+}
+
+function setTool(value: typeof tool): void {
+  moving = null; placement = null; tool = value;
+  element("edit-tool").textContent = value;
+  for (const id of ["select", "move", "wire"]) element(`tool-${id}`).setAttribute("aria-pressed", String(value.toLowerCase() === id));
+  editCanvas.focus(); draw();
+}
+
+function rotateSelected(): void {
+  if (placement) { placement.orientation = rotate90(placement.orientation ?? "R0"); draw(); return; }
+  const selected = state.snapshot?.instances.find((entry) => entry.name === state.instance);
+  if (selected) commit([...draft, { op: "set-orientation", instance: selected.name, from_orientation: selected.orientation, to_orientation: rotate90(selected.orientation) }]);
+}
+
+function deleteSelected(): void {
+  if (selectedWire !== null) {
+    const wire = state.snapshot?.wires[selectedWire];
+    if (!wire) return;
+    const source = original?.wires.find((entry) => JSON.stringify(entry.points) === JSON.stringify(wire.points));
+    if (source) commit([...draft, { op: "remove-wire", ...structuredClone(source) }]);
+    else {
+      const index = draft.map((change, i) => change.op === "connect" && JSON.stringify(change.points) === JSON.stringify(wire.points) ? i : -1).filter((i) => i >= 0).at(-1) ?? -1;
+      if (index >= 0) commit(draft.filter((_, i) => i !== index));
+    }
+  } else if (state.instance) commit([...draft, { op: "remove-instance", name: state.instance }]);
+}
+
+function undoEdit(redo = false): void {
+  const from = redo ? future : history, to = redo ? history : future;
+  const next = from.at(-1);
+  if (!next) return;
+  const previous = structuredClone(draft);
+  commit(next, false); from.pop(); to.push(previous);
+  renderDraft();
+}
+
+const picker = new InstancePicker(() => symbolPackages, (change, packages) => {
+  symbolPackages = packages; placement = change; moving = null; tool = "Place";
+  element("edit-tool").textContent = "Place";
+  editCanvas.focus(); draw();
+});
+for (const value of ["Select", "Move", "Wire"] as const) element(`tool-${value.toLowerCase()}`).addEventListener("click", () => setTool(value));
+element("tool-rotate").addEventListener("click", () => { try { rotateSelected(); } catch (error) { message(String(error), true); } });
+element("tool-delete").addEventListener("click", () => { try { deleteSelected(); } catch (error) { message(String(error), true); } });
+element("tool-add").addEventListener("click", () => { if (state.snapshot) void picker.open(state.snapshot); });
+element("tool-undo").addEventListener("click", () => undoEdit());
+element("tool-redo").addEventListener("click", () => undoEdit(true));
+element("tool-reset").addEventListener("click", () => { if (confirm("Reset this cell edit?")) { try { commit([]); } catch (error) { message(String(error), true); } } });
+element("edit-reload").addEventListener("click", () => {
+  if (!confirm("Reload the saved edit and discard local changes?")) return;
+  history = []; future = [];
+  void session?.load().catch((error: unknown) => message(String(error), true));
+});
+element("edit-discard").addEventListener("click", () => {
+  if (!confirm("Discard this cell edit?")) return;
+  history = []; future = [];
+  void session?.discard().catch((error: unknown) => { message(String(error), true); renderDraft(); });
+});
+for (const pane of ["original", "edit"]) element(`pane-${pane}`).addEventListener("click", () => {
+  element("schematic-panes").classList.toggle("show-original", pane === "original");
+  element("pane-original").setAttribute("aria-pressed", String(pane === "original"));
+  element("pane-edit").setAttribute("aria-pressed", String(pane === "edit"));
+  draw();
+});
+document.querySelector<HTMLElement>(".edit-pane")!.addEventListener("keydown", (event) => {
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
+  if (event.ctrlKey || event.metaKey || event.altKey || saving || session?.stale || session?.conflict) return;
+  const key = event.key.toLowerCase();
+  if (!["escape", "m", "r", "w", "i", "u", "delete", "backspace"].includes(key)) return;
+  event.preventDefault();
+  try {
+    if (key === "escape") setTool("Select");
+    if (key === "m") setTool("Move");
+    if (key === "w") { state.endpoints = []; setTool("Wire"); }
+    if (key === "r") rotateSelected();
+    if (key === "u") undoEdit(event.shiftKey);
+    if (key === "delete" || key === "backspace") deleteSelected();
+    if (key === "i" && state.snapshot) void picker.open(state.snapshot);
+  } catch (error) { message(String(error), true); }
+});
+
 function renderNets() {
   const query = element("net-search").value.trim().toLowerCase();
   const entries = [...state.nets].filter(([name]) => name.toLowerCase().includes(query));
@@ -401,22 +544,38 @@ function renderTopology() {
 }
 
 function renderDraft() {
-  if (state.snapshot) {
-    const preview = flipPreview(state.snapshot, draft);
-    state.scene = buildScene(preview, symbolPackages);
+  if (original) {
+    try {
+      if (session?.stale) {
+        state.snapshot = structuredClone(original);
+        for (const change of draft) {
+          const selected = "instance" in change ? state.snapshot.instances.find((entry) => entry.name === change.instance) : undefined;
+          const adjusted = change.op === "move-instance" && selected?.xy ? { ...change, from_xy: selected.xy } :
+            change.op === "set-orientation" && selected ? { ...change, from_orientation: selected.orientation } : change;
+          try { state.snapshot = applyChanges(state.snapshot, [adjusted], symbolPackages); } catch { /* Keep the remaining stale proposal visible for review. */ }
+        }
+      } else state.snapshot = applyChanges(original, draft, symbolPackages);
+      applyingError = "";
+    }
+    catch (error) { applyingError = String(error); state.snapshot = original; }
+    state.scene = buildScene(state.snapshot, symbolPackages);
+    state.nets = collectNets(state.snapshot);
     state.endpoints = state.endpoints.flatMap((endpoint) => {
       const ports = state.scene?.devices.find((device) => device.instance.name === endpoint.instance)?.ports ?? [];
       const matched = ports.find((port) => port.name === endpoint.name && port.anchorIndex === endpoint.anchorIndex);
       return matched ? [matched] : [];
     });
-    renderSymbolSummary(preview);
+    renderSymbolSummary(state.snapshot);
+    const selected = state.instance;
+    element("instances").replaceChildren(...state.snapshot.instances.map((instance) => item("option", instance.name)));
+    state.instance = state.snapshot.instances.some((entry) => entry.name === selected) ? selected : null;
+    renderNets(); renderTopology();
     renderInspector();
   }
-  element("flip-horizontal").disabled = !state.instance || saving;
+  const blocked = saving || !session || session.stale || session.conflict || Boolean(applyingError);
+  element("flip-horizontal").disabled = !state.instance || blocked;
   const endpoints = state.endpoints;
-  const endpointNets = state.snapshot ? draftEndpointNets(state.snapshot, draft, endpoints.map((port) => ({
-    instance: port.instance, terminal: port.name,
-  }))) : [];
+  const endpointNets = endpoints.map((port) => port.net);
   element("wire-status").textContent = endpoints.length === 0 ? "Select two instance terminals to draft a wire."
     : endpoints.length === 1 ? "Select the other endpoint." : "Review this proposed connection.";
   element("endpoints").replaceChildren(...endpoints.map((port, index) => item("li", `${port.instance}.${port.name} · ${endpointNets[index] ?? "Open"}`)));
@@ -434,19 +593,29 @@ function renderDraft() {
       effect.textContent = left || right ? `Attaches the open terminal to ${left || right}.` : "Creates a new net.";
     }
   }
-  element("add-connect").disabled = endpoints.length !== 2 || saving;
-  element("save").disabled = !draft.length || saving;
-  element("submit-draft").disabled = !draft.length || saving;
+  element("add-connect").disabled = endpoints.length !== 2 || blocked;
+  element("save").disabled = !draft.length || blocked;
+  element("submit-draft").disabled = !draft.length || blocked;
+  element("edit-save-status").textContent = applyingError || session?.status || "Loading edit…";
+  element("edit-save-status").classList.toggle("error", Boolean(applyingError || session?.conflict || session?.error));
+  element("edit-stale").hidden = !session?.stale;
+  element("edit-reload").hidden = !session?.conflict && !session?.error;
+  element("edit-discard").hidden = !session?.stale && !session?.conflict && !applyingError;
+  for (const id of ["tool-move", "tool-rotate", "tool-wire", "tool-delete", "tool-add", "parameter-apply"])
+    (element(id) as HTMLButtonElement).disabled = blocked;
+  (element("tool-undo") as HTMLButtonElement).disabled = !history.length || blocked;
+  (element("tool-redo") as HTMLButtonElement).disabled = !future.length || blocked;
   for (const field of ["title", "simulation", "acceptance", "note"] as const) element(field).disabled = saving;
   element("clear").disabled = endpoints.length === 0;
   element("draft-changes").replaceChildren(...draft.map((change, index) => {
-    const entry = item("li", change.op === "flip-horizontal" ? `${change.instance}: ${change.from_orientation} → ${change.to_orientation}` : JSON.stringify(change));
+    const entry = item("li", "");
+    entry.append(...changeSummary(change).map((part) => part.name ? item("code", part.text) : document.createTextNode(part.text)));
     const remove = item("button", "Remove");
     remove.type = "button";
-    remove.disabled = saving;
+    remove.disabled = blocked;
     remove.setAttribute("aria-label", `Remove change ${index + 1}`);
     remove.addEventListener("click", () => {
-      draft = draft.filter((_, position) => position !== index);
+      commit(draft.filter((_, position) => position !== index));
       if (change.op === "set-parameters" && change.instance === state.instance) renderParameters(true);
       renderDraft();
     });
@@ -475,8 +644,8 @@ function renderSymbolSummary(snapshot: Snapshot): void {
 element("flip-horizontal").addEventListener("click", () => {
   if (!state.snapshot || !state.instance || saving) return;
   try {
-    draft = toggleFlip(draft, state.snapshot, state.instance);
-    renderDraft();
+    const selected = state.snapshot.instances.find((entry) => entry.name === state.instance)!;
+    commit([...draft, { op: "flip-horizontal", instance: selected.name, from_orientation: selected.orientation, to_orientation: flippedOrientation(selected.orientation) }]);
   } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
 });
 
@@ -488,6 +657,7 @@ function selectNet(name: string | null) {
 }
 
 function chooseTerminal(port: Port) {
+  selectedWire = null;
   const endpointIndex = state.endpoints.findIndex((end) => end.instance === port.instance && end.name === port.name);
   if (endpointIndex >= 0 && state.endpoints[endpointIndex].anchorIndex !== port.anchorIndex) {
     state.endpoints = state.endpoints.map((end, index) => index === endpointIndex ? port : end);
@@ -503,7 +673,7 @@ function chooseTerminal(port: Port) {
 
 async function loadCachedSymbols(snapshot: Snapshot, request: number, configured: LibrarySymbolPackage[]): Promise<void> {
   const packages = await fetchMissingSymbols(snapshot, configured);
-  if (request !== state.request || state.snapshot !== snapshot || packages === configured) return;
+  if (request !== state.request || original !== snapshot || packages === configured) return;
   try {
     const scene = buildScene(snapshot, packages);
     symbolPackages = packages;
@@ -514,6 +684,11 @@ async function loadCachedSymbols(snapshot: Snapshot, request: number, configured
 }
 
 async function open(path: string) {
+  if (session?.dirty) {
+    try { await session.flush(); }
+    catch { message("Save or reload the current edit before opening another cell.", true); return; }
+  }
+  session?.dispose(); session = null;
   const request = ++state.request;
   element("open-cell").disabled = true;
   element("open-demo").disabled = true;
@@ -525,6 +700,7 @@ async function open(path: string) {
     if (request !== state.request) return;
     snapshotFindings = parseFindings(snapshot.checks);
     lastCheckKey = "";
+    original = snapshot;
     state.snapshot = snapshot;
     state.scene = buildScene(snapshot, symbolPackages);
     state.nets = collectNets(snapshot);
@@ -532,6 +708,23 @@ async function open(path: string) {
     state.net = null;
     state.endpoints = [];
     draft = [];
+    history = []; future = []; moving = null; placement = null; selectedWire = null; tool = "Select";
+    const currentSession = new EditSession(snapshot, () => { if (session !== currentSession) return; draft = currentSession.changes; renderDraft(); });
+    session = currentSession;
+    try { await session.load(); }
+    catch (error) { session.error = String(error); session.conflict = true; message(String(error), true); }
+    if (request !== state.request) return;
+    const additions = draft.filter((change) => change.op === "add-instance");
+    if (snapshot.source === "demo") {
+      for (const change of additions) symbolPackages.push(demoPackage(change.library, change.cell));
+    } else if (additions.length) {
+      try {
+        const response = await api<{ packages: LibrarySymbolPackage[] }>("/api/symbols/cache", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ masters: additions.slice(0, 32).map((change) => ({ library: change.library, cell: change.cell, view: change.view ?? "symbol" })) }) });
+        if (request !== state.request) return;
+        symbolPackages.push(...response.packages);
+      } catch { /* The fallback retains the saved proposal if a master is unavailable. */ }
+    }
     renderParameters(true);
     for (const field of ["title", "simulation", "acceptance", "note"] as const) element(field).value = "";
     element("net-search").value = "";
@@ -541,7 +734,7 @@ async function open(path: string) {
       snapshot.source === "demo" ? "Demo" : "Virtuoso · Read only",
     ));
     renderSymbolSummary(snapshot);
-    element("instances").replaceChildren(...snapshot.instances.map((instance) => item("option", instance.name)));
+    element("instances").replaceChildren(...(state.snapshot?.instances ?? []).map((instance) => item("option", instance.name)));
     element("instances").disabled = !snapshot.instances.length;
     renderNets();
     renderInspector();
@@ -568,6 +761,7 @@ element("open-form").addEventListener("submit", (event) => {
 element("open-demo").addEventListener("click", () => open("/api/demo"));
 element("net-search").addEventListener("input", renderNets);
 element("instances").addEventListener("change", () => {
+  selectedWire = null;
   state.instance = element("instances").value;
   renderInspector();
   draw();
@@ -582,12 +776,12 @@ element("add-connect").addEventListener("click", () => {
   if (state.endpoints.length !== 2 || saving) return;
   try {
     const [left, right] = state.endpoints.map((port) => ({ instance: port.instance, terminal: port.name }));
-    draft = appendChange(draft, { op: "connect", endpoints: [left, right] });
+    commit([...draft, { op: "connect", endpoints: [left, right], points: connectionRoute(state.endpoints) }]);
     state.endpoints = [];
     renderInspector();
     renderDraft();
     draw();
-    message("Connection added to the local draft.");
+    message("Connection added to the cell edit.");
   } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
 });
 
@@ -624,7 +818,8 @@ element("parameter-apply").addEventListener("click", () => {
       const inputs = row.querySelectorAll("input");
       return [inputs[0].value, inputs[1].value];
     });
-    draft = setParameters(draft, state.instance, rows);
+    const parameters = setParameters([], state.instance, rows)[0];
+    commit([...draft.filter((change) => change.op !== "set-parameters" || change.instance !== state.instance), parameters]);
     renderParameters(true);
     renderDraft();
     message(`Parameters added for ${state.instance}.`);
@@ -632,18 +827,18 @@ element("parameter-apply").addEventListener("click", () => {
 });
 
 async function saveDraft(submit: boolean): Promise<void> {
-  if (!state.snapshot || saving) return;
+  if (!original || !session || session.stale || session.conflict || applyingError || saving) return;
   const generation = state.request;
   try {
-    const payload = buildDraft(state.snapshot, draft, {
-      title: element("title").value, simulation: element("simulation").value,
-      acceptance: element("acceptance").value, note: element("note").value,
-    }, submit);
+    if (!element("title").value.trim()) throw new Error("Enter a title of 1–120 characters.");
     saving = true;
     renderDraft();
+    await session.flush();
+    const { source, library, cell, view } = original;
+    const payload = { target: { source, library, cell, view }, revision: session.base, changes: structuredClone(session.changes),
+      title: element("title").value, simulation: element("simulation").value, acceptance: element("acceptance").value, note: element("note").value, submit };
     const request = parseRequest((await requestApi("/api/requests", payload)).request);
     if (generation === state.request) {
-      draft = [];
       for (const field of ["title", "simulation", "acceptance", "note"] as const) element(field).value = "";
       renderParameters(true);
     }
@@ -680,12 +875,15 @@ function hitTest(x: number, y: number): Hit | undefined {
 
 canvas.addEventListener("pointerdown", (event) => {
   if (event.button !== 0) return;
+  editCanvas.focus();
   state.drag = { x: event.clientX, y: event.clientY, viewX: state.view.x, viewY: state.view.y, moved: false };
   canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener("pointermove", (event) => {
   const x = event.clientX - canvas.getBoundingClientRect().left;
   const y = event.clientY - canvas.getBoundingClientRect().top;
+  cursor = snap([(x - state.view.x) / state.view.scale, (state.view.y - y) / state.view.scale]);
+  if (moving || placement) { draw(); return; }
   if (!state.drag) {
     canvas.classList.toggle("port", hitTest(x, y)?.kind === "terminal");
     return;
@@ -706,10 +904,25 @@ canvas.addEventListener("pointerup", (event) => {
   if (!drag || drag.moved) return;
   const rect = canvas.getBoundingClientRect();
   const hit = hitTest(event.clientX - rect.left, event.clientY - rect.top);
-  if (hit?.kind === "terminal") chooseTerminal(hit.port);
+  cursor = snap([(event.clientX - rect.left - state.view.x) / state.view.scale, (state.view.y - event.clientY + rect.top) / state.view.scale]);
+  try {
+    if (placement) { commit([...draft, { ...placement, xy: cursor }]); setTool("Select"); return; }
+    if (moving) {
+      const selected = state.snapshot?.instances.find((entry) => entry.name === moving);
+      if (selected?.xy) commit([...draft, { op: "move-instance", instance: moving, from_xy: selected.xy, to_xy: cursor }]);
+      setTool("Select"); return;
+    }
+    if (tool === "Move" && (hit?.kind === "device" || hit?.kind === "terminal")) {
+      moving = hit.kind === "device" ? hit.instance : hit.port.instance;
+      selectedWire = null;
+      state.instance = moving; draw(); return;
+    }
+  } catch (error) { message(String(error), true); return; }
+  if (hit?.kind === "terminal") { chooseTerminal(hit.port); if (tool === "Wire" && state.endpoints.length === 2) element("add-connect").click(); }
   else if (hit?.kind === "pin") selectNet(hit.pin.net);
-  else if (hit?.kind === "wire") selectNet(hit.wire.net);
+  else if (hit?.kind === "wire") { selectedWire = state.snapshot?.wires.indexOf(hit.wire) ?? null; state.instance = null; selectNet(hit.wire.net); renderInspector(); }
   else if (hit?.kind === "device") {
+    selectedWire = null;
     state.instance = hit.instance;
     renderInspector();
     draw();
@@ -728,6 +941,29 @@ element("fit").addEventListener("click", fit);
 element("zoom-in").addEventListener("click", () => zoom(1.25));
 element("zoom-out").addEventListener("click", () => zoom(0.8));
 new ResizeObserver(() => state.scene ? fit() : draw()).observe(element("canvas-shell"));
+new ResizeObserver((entries) => {
+  element("original-tools-spacer").style.height = `${entries[0].target.getBoundingClientRect().height}px`;
+  draw();
+}).observe(document.querySelector(".edit-tools")!);
+let originalDrag: { x: number; y: number; viewX: number; viewY: number } | null = null;
+originalCanvas.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  originalDrag = { x: event.clientX, y: event.clientY, viewX: state.view.x, viewY: state.view.y };
+  originalCanvas.setPointerCapture(event.pointerId);
+});
+originalCanvas.addEventListener("pointermove", (event) => {
+  if (!originalDrag) return;
+  state.view.x = originalDrag.viewX + event.clientX - originalDrag.x;
+  state.view.y = originalDrag.viewY + event.clientY - originalDrag.y;
+  draw();
+});
+originalCanvas.addEventListener("pointerup", () => { originalDrag = null; });
+originalCanvas.addEventListener("lostpointercapture", () => { originalDrag = null; });
+originalCanvas.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  const rect = originalCanvas.getBoundingClientRect();
+  zoom(Math.exp(-Math.max(-180, Math.min(180, event.deltaY)) * 0.002), event.clientX - rect.left, event.clientY - rect.top);
+}, { passive: false });
 function showView(libraries: boolean): void {
   element("source").hidden = libraries;
   element("library-workspace").hidden = !libraries;
@@ -744,4 +980,5 @@ const libraryPanel = new LibraryPanel((library, cell, source) => {
 });
 element("show-libraries").addEventListener("click", () => { showView(true); void libraryPanel.show(); });
 element("show-schematic").addEventListener("click", () => showView(false));
+protectPendingEdits(() => session, window, document);
 open("/api/demo");
