@@ -17,6 +17,7 @@ from .checks import check_preview, connectivity_checks
 from .libraries import read_cells, read_demo_snapshot, read_libraries, reference_root
 from .notes import NoteStore
 from .requests import AGENT, HUMAN, SCHEMA, RequestError, RequestStore, obj, os_user, text
+from .symbol_cache import SymbolCache
 from .symbols import SymbolPackageError, export_package, load_package, load_packages, summarize_package, write_package
 
 
@@ -150,6 +151,7 @@ def context(
     RequestStore,
     tuple[bytes, ...],
     Callable[[str | None], dict[str, Any]],
+    Callable[[Any], dict[str, Any]],
 ]:
     host = arguments.bridge_host
     if arguments.bridge_docker:
@@ -180,7 +182,7 @@ def context(
 
     def read_live(library: str, cell: str) -> dict[str, Any]:
         with bridge_lock:
-            if packages:
+            if packages or (host and arguments.command in (None, "serve")):
                 return app.read_snapshot(library, cell, host, arguments.bridge_port, include_symbol_metadata=True)
             return app.read_snapshot(library, cell, host, arguments.bridge_port)
 
@@ -201,7 +203,15 @@ def context(
 
     roots = [reference_root(root) for root in arguments.reference_root]
     store = RequestStore(arguments.state_dir.resolve(), snapshot, master)
-    return demo, read_live, store, packages, library_reader
+    cache = SymbolCache(
+        store.state_dir / "symbol-cache", host, arguments.bridge_port, [json.loads(p) for p in packages]
+    )
+
+    def symbol_reader(payload: Any) -> dict[str, Any]:
+        with bridge_lock:
+            return cache.fetch(payload)
+
+    return demo, read_live, store, packages, library_reader, symbol_reader
 
 
 def execute_symbols(arguments: argparse.Namespace, parse: Parser) -> None:
@@ -293,7 +303,7 @@ def execute(arguments: argparse.Namespace, parse: Parser) -> None:
     if arguments.command == "symbols":
         execute_symbols(arguments, parse)
         return
-    demo, read_live, store, packages, library_reader = context(arguments)
+    demo, read_live, store, packages, library_reader, symbol_reader = context(arguments)
     if arguments.review:
         if arguments.command not in (None, "serve"):
             parse.error("--review cannot be combined with a subcommand.")
@@ -321,6 +331,7 @@ def execute(arguments: argparse.Namespace, parse: Parser) -> None:
             server.symbol_packages = packages
             server.notes_dir = arguments.notes_dir
             server.library_reader = library_reader
+            server.symbol_reader = symbol_reader
             if store.master_reader:
                 server.read_master = store.master_reader
             emit({"ok": True, "url": f"http://127.0.0.1:{server.server_port}"})

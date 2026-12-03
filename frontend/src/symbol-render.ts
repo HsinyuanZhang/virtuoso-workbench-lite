@@ -87,9 +87,9 @@ export function resolveSymbol(instance: Instance, packages: LibrarySymbolPackage
   if (!matrixFor(instance)) return fallback("unsupported orientation");
   if (!instance.library_identity) return fallback("library identity unavailable");
   if (!instance.master_view) return fallback("master view unavailable");
-  const library = packages.find((entry) => entry.library.name === instance.library && entry.library.identity === instance.library_identity);
-  if (!library) return fallback("library package not bound");
-  const symbol = library.symbols.find((entry) => entry.cell === instance.master && entry.view === instance.master_view);
+  const libraries = packages.filter((entry) => entry.library.name === instance.library && entry.library.identity === instance.library_identity);
+  if (!libraries.length) return fallback("library package not bound");
+  const symbol = libraries.flatMap((entry) => entry.symbols).find((entry) => entry.cell === instance.master && entry.view === instance.master_view);
   if (!symbol) return fallback("master symbol not packaged");
   if (!symbol.complete) return fallback(symbol.diagnostics.join(", ") || "symbol incomplete");
   if (!instance.xy) return fallback("instance origin unavailable");

@@ -428,6 +428,14 @@ class WorkbenchServer(ThreadingHTTPServer):
     read_master: Callable[[dict[str, Any]], list[str]]
     notes_dir: Path | None = None
     library_reader: Callable[[str | None], dict[str, Any]] | None = None
+    symbol_reader: Callable[[Any], dict[str, Any]] | None = None
+
+    def cached_symbols(self, payload: Any) -> dict[str, Any]:
+        from .symbol_cache import SymbolCache
+
+        if self.symbol_reader:
+            return self.symbol_reader(payload)
+        return SymbolCache(self.state_dir / "symbol-cache", None, 65432).fetch(payload)
 
     def library_inventory(self, library: str | None = None) -> dict[str, Any]:
         from .libraries import read_cells, read_libraries
@@ -533,7 +541,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise WorkbenchError("Page not found.", HTTPStatus.NOT_FOUND)
             return self.send_json({**snapshot, "revision": revision(snapshot), "checks": connectivity_checks(snapshot)})
         action = re.fullmatch(r"/api/requests/([^/]+)/(submit|cancel|approve|revise|reject|accept)", target.path)
-        if target.path not in ("/api/requests", "/api/check", "/api/notes") and not action:
+        if target.path not in ("/api/requests", "/api/check", "/api/notes", "/api/symbols/cache") and not action:
             raise WorkbenchError("Page not found.", HTTPStatus.NOT_FOUND)
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -545,6 +553,8 @@ class Handler(BaseHTTPRequestHandler):
         if length and self.headers.get_content_type() != "application/json":
             raise WorkbenchError("Send a JSON request.")
         payload = json.loads(self.rfile.read(length)) if length else {}
+        if target.path == "/api/symbols/cache":
+            return self.send_json(self.server.cached_symbols(payload))
         if target.path == "/api/notes":
             from .requests import obj, os_user
 
