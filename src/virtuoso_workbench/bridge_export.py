@@ -308,6 +308,7 @@ def snapshot_to_manifest(
         grid=grid,
         initial_errors=[],
         initial_warnings=[],
+        base_revision=None,
     )
 
 
@@ -321,6 +322,7 @@ def _snapshot_to_manifest(
     grid: float,
     initial_errors: list[dict[str, Any]],
     initial_warnings: list[dict[str, Any]],
+    base_revision: str | None,
 ) -> dict[str, Any]:
     errors = copy.deepcopy(initial_errors)
     warnings = copy.deepcopy(initial_warnings)
@@ -706,7 +708,11 @@ def _snapshot_to_manifest(
             "errors": len(errors),
             "warnings": len(warnings),
         },
-        "source": {"library": result.get("library"), "cell": result.get("cell"), "base_revision": revision(result)},
+        "source": {
+            "library": result.get("library"),
+            "cell": result.get("cell"),
+            "base_revision": revision(result) if base_revision is None else base_revision,
+        },
         "limitations": limitations,
     }
     return {"ok": not errors, "manifest": manifest, "process_map": process_map, "report": report}
@@ -734,6 +740,7 @@ def export_bridge_manifest(
         grid=grid,
         initial_errors=resolved["errors"],
         initial_warnings=resolved["warnings"],
+        base_revision=revision(snapshot),
     )
 
 

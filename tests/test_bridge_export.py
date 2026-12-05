@@ -178,6 +178,7 @@ def test_happy_path_from_empty_snapshot_export():
     assert devices["generic/nmos/symbol"]["view"] == "symbol"
     assert devices["generic/nmos/symbol"]["parameterMap"] == {"l": "l", "w": "w"}
     assert devices["generic/resistor/symbol"]["parameterMap"] == {"r": "r"}
+    assert result["report"]["source"]["base_revision"] == app.revision(empty_snapshot())
     assert result["manifest"]["circuits"][0]["cellName"] == "outcell"
     assert result["process_map"]["processes"]["workbench"]["outputLibrary"] == "outlib"
     limitation = result["report"]["limitations"][0]
