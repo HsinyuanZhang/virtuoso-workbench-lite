@@ -9,7 +9,11 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        python: ["3.9", "3.11"]
+        include:
+          - python: "3.9"
+            node: "22.13.0"
+          - python: "3.11"
+            node: "22.x"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,7 +21,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - uses: actions/setup-node@v4
         with:
-          node-version: ">=22.13.0 <23"
+          node-version: ${{ matrix.node }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install development tools
@@ -49,7 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: browser-evidence-${{ matrix.python }}
+          name: browser-evidence-py${{ matrix.python }}-node${{ matrix.node }}
           path: frontend/test-results/
   secrets:
     runs-on: ubuntu-latest
