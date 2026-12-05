@@ -7,6 +7,11 @@ import type { Change } from "./edit-model";
 const snapshot = data.snapshot as unknown as Snapshot;
 const change = data.changes[0] as Change;
 const reply = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
+const beforeUnloadEvent = () => {
+  const event = new Event("beforeunload", { cancelable: true });
+  Object.defineProperty(event, "returnValue", { value: undefined, writable: true, configurable: true });
+  return event as BeforeUnloadEvent;
+};
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 it.each(["pagehide", "visibilitychange"])("flushes queued changes with keepalive on %s and warns until saved", async (trigger) => {
@@ -16,13 +21,14 @@ it.each(["pagehide", "visibilitychange"])("flushes queued changes with keepalive
   const page = new EventTarget(), visibility = Object.assign(new EventTarget(), { visibilityState: "hidden" });
   const cleanup = protectPendingEdits(() => session, page, visibility);
   session.update([change]);
-  const before = new Event("beforeunload", { cancelable: true });
+  const before = beforeUnloadEvent();
   page.dispatchEvent(before);
   expect(before.defaultPrevented).toBe(true);
+  expect(before.returnValue).toBe("");
   (trigger === "pagehide" ? page : visibility).dispatchEvent(new Event(trigger));
   expect(fetcher).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ method: "PUT", keepalive: true }));
   await session.flush();
-  const after = new Event("beforeunload", { cancelable: true });
+  const after = beforeUnloadEvent();
   page.dispatchEvent(after);
   expect(after.defaultPrevented).toBe(false);
   cleanup(); session.dispose();
