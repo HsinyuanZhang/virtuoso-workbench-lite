@@ -51,6 +51,12 @@ def main() -> None:
                     assert response.status == 200 and response.read()
             with urlopen(url + "/api/demo", timeout=10) as response:
                 assert json.load(response)["source"] == "demo"
+            with urlopen(url + "/api/health", timeout=10) as response:
+                health = json.load(response)
+            assert health["ok"] is True
+            assert health["mode"] == "demo"
+            assert isinstance(health["version"], str) and health["version"]
+            assert health["build"] is None or isinstance(health["build"], dict)
             guide = subprocess.run(
                 [str(root / "env" / "bin" / "vwb"), "agent", "guide"],
                 cwd=root,
@@ -63,7 +69,7 @@ def main() -> None:
         finally:
             process.terminate()
             process.communicate(timeout=10)
-    print("PASS installed wheel: static assets and demo served without Node")
+    print("PASS installed wheel: static assets, demo, and health served without Node")
 
 
 if __name__ == "__main__":

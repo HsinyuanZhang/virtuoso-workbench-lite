@@ -12,6 +12,7 @@ build/
 dist/
 node_modules/
 src/virtuoso_workbench/static/*
+src/virtuoso_workbench/_build.json
 .artifacts/
 test-results/
 playwright-report/

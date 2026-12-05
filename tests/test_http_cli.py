@@ -36,6 +36,30 @@ def test_demo_and_static(http_server):
     assert request(http_server, "GET", "/../demo.json")[0] == 404
 
 
+@pytest.mark.parametrize("configured,mode", [(False, "demo"), (True, "bridge")])
+def test_health_without_build_info(http_server, monkeypatch, tmp_path, configured, mode):
+    monkeypatch.setattr(app, "BUILD_FILE", tmp_path / "missing-build.json")
+    http_server.bridge_configured = configured
+    status, _, body = request(http_server, "GET", "/api/health")
+    assert status == 200
+    health = json.loads(body)
+    assert health["ok"] is True
+    assert health["version"]
+    assert health["build"] is None
+    assert health["mode"] == mode
+    assert request(http_server, "GET", "/api/health", headers={"Host": "remote.example"})[0] == 403
+
+
+def test_health_with_build_info(http_server, monkeypatch, tmp_path):
+    build_file = tmp_path / "_build.json"
+    build = {"commit": "abc1234", "built_at": "2026-12-05T00:00:00Z"}
+    build_file.write_text(json.dumps(build), encoding="utf-8")
+    monkeypatch.setattr(app, "BUILD_FILE", build_file)
+    status, _, body = request(http_server, "GET", "/api/health")
+    assert status == 200
+    assert json.loads(body)["build"] == build
+
+
 def test_live_http_uses_fake_reader(http_server):
     status, _, body = request(http_server, "GET", "/api/schematic?library=examples&cell=amp")
     assert status == 200

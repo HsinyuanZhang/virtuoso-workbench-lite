@@ -26,7 +26,7 @@ Repository = "https://github.com/HsinyuanZhang/virtuoso-workbench-lite"
 where = ["src"]
 
 [tool.setuptools.package-data]
-virtuoso_workbench = ["demo.json", "static/*.html", "static/*.css", "static/*.js", "schemas/*.json", "agent-protocol.md"]
+virtuoso_workbench = ["demo.json", "_build.json", "static/*.html", "static/*.css", "static/*.js", "schemas/*.json", "agent-protocol.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import json
 import math
 import os
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from .requests import RequestStore
 
 ROOT = Path(__file__).resolve().parent
+BUILD_FILE = ROOT / "_build.json"
 NAME = re.compile(r"[A-Za-z0-9_.$+!@-]{1,128}")
 NUMBER = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
 PAIR = re.compile(rf"({NUMBER})(?:\s*:\s*|\s+)({NUMBER})")
@@ -489,6 +491,25 @@ class WorkbenchServer(ThreadingHTTPServer):
                 self.inventory_cache[library] = bounded(value)
             return self.inventory_cache[library]
 
+    def health(self) -> dict[str, Any]:
+        build = None
+        try:
+            data = json.loads(BUILD_FILE.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            data = None
+        if isinstance(data, dict) and isinstance(data.get("commit"), str) and isinstance(data.get("built_at"), str):
+            build = {"commit": data["commit"], "built_at": data["built_at"]}
+        try:
+            package_version = importlib.metadata.version("virtuoso-workbench-lite")
+        except importlib.metadata.PackageNotFoundError:
+            package_version = "0+unknown"
+        return {
+            "ok": True,
+            "version": package_version,
+            "build": build,
+            "mode": "bridge" if self.bridge_configured else "demo",
+        }
+
     def note_store(self) -> NoteStore:
         from .notes import NoteStore
 
@@ -561,6 +582,8 @@ class Handler(BaseHTTPRequestHandler):
         if edit_path and self.command in ("GET", "PUT", "DELETE"):
             return self.edit_route(unquote(edit_path[1]), unquote(edit_path[2]), target.query)
         if self.command == "GET":
+            if target.path == "/api/health":
+                return self.send_json(self.server.health())
             if target.path == "/api/libraries":
                 return self.send_json(
                     self.server.library_inventory(

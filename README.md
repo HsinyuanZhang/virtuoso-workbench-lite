@@ -357,7 +357,10 @@ backup, Bridge operations, and verification outside this application.
 
 ### Human HTTP API
 
-Snapshot GET endpoints are unchanged. New routes are:
+Snapshot GET endpoints are unchanged. `GET /api/health` returns service health,
+the package version, whether the server was started in demo or Bridge mode, and
+optional build metadata from `scripts/write_build_info.py`; it never contacts
+Bridge. New routes are:
 
 - `GET /api/requests`: token-free summaries.
 - `GET /api/requests/<id>`: token-free request with `lease_expired`.
