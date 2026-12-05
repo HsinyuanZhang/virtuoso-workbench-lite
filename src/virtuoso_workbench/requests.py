@@ -283,6 +283,7 @@ def apply_changes(
                     "name": change["name"],
                     "library": change["library"],
                     "master": change["cell"],
+                    "master_view": change["view"],
                     "orientation": change.get("orientation", "R0"),
                     "bbox": [],
                     "xy": copy.deepcopy(change.get("xy")),

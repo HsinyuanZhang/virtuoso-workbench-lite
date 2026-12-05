@@ -61,13 +61,23 @@ space; cell edit paths permit safe spaces but never path separators or traversal
 - Same-origin `DELETE /api/edits/<library>/<cell>?revision=N` discards the edit.
   It writes a tombstone with an incremented revision and a history entry, so an
   old writer cannot recreate the edit with a stale revision.
-- Agents can only read through `vwb edit list` and
+- Agents can read through `vwb edit list` and
   `vwb edit show --library L --cell C` (JSON output). There is no edit-write CLI.
+
+`vwb edit export --library L --cell C --output-library OL --output-cell OC
+--output DIR` translates the stored proposal and current snapshot into Bridge
+1.0 `manifest.json`, `process-map.json`, and `report.json`. The export is
+offline and never contacts Virtuoso or writes OA. It uses configured symbol
+packages plus the local symbol cache, preserves OA user-unit coordinates through
+the process-map grid conversion, and exits nonzero when the report contains
+errors while still writing the review files. A stale proposal exits with the
+existing revision-conflict code. Existing output files require `--force`.
 
 Design-request schema v1 also accepts `move-instance` (`instance`, `from_xy`,
 `to_xy`), `set-orientation` (`instance`, `from_orientation`, `to_orientation`),
 and `remove-wire` (`net`, exact snapshot `points`, 2–4096 points). `add-instance`
-can include `xy` and `orientation`; `connect` can include a route of 2–16 points.
+can include `xy` and `orientation`; `add-pin` can include `xy` and `orientation`;
+`connect` can include a route of 2–16 points.
 Coordinates must be finite and within ±1000000. Existing requests and
 `flip-horizontal` keep their meaning. Operations run in order: a new instance
 can be connected later in the list, but removed instance names cannot be reused

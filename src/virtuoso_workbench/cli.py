@@ -7,12 +7,14 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from threading import Lock
 from typing import Any, Callable, NoReturn
 
 from . import server as app
+from .bridge_export import export_bridge_manifest, stable_json
 from .checks import check_preview, connectivity_checks
 from .edits import EditStore
 from .libraries import read_cells, read_demo_snapshot, read_libraries, reference_root
@@ -110,9 +112,17 @@ def parser() -> Parser:
     edits = commands.add_parser("edit", parents=[common])
     edit_actions = edits.add_subparsers(dest="edit_action", required=True)
     edit_actions.add_parser("list", parents=[common])
-    show = edit_actions.add_parser("show", parents=[common])
-    show.add_argument("--library", required=True)
-    show.add_argument("--cell", required=True)
+    for action in ("show", "export"):
+        edit = edit_actions.add_parser(action, parents=[common])
+        edit.add_argument("--library", required=True)
+        edit.add_argument("--cell", required=True)
+        if action == "export":
+            edit.add_argument("--source", choices=("demo", "virtuoso"), default="demo")
+            edit.add_argument("--output-library", required=True)
+            edit.add_argument("--output-cell", required=True)
+            edit.add_argument("--output", type=Path, required=True)
+            edit.add_argument("--grid", type=float, default=0.0625)
+            edit.add_argument("--force", action="store_true")
     return root
 
 
@@ -227,6 +237,78 @@ def context(
     return demo, read_live, store, packages, library_reader, symbol_reader
 
 
+def write_json_atomic(path: Path, value: dict[str, Any]) -> None:
+    descriptor, temporary = tempfile.mkstemp(prefix="." + path.name + ".", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(stable_json(value))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def execute_edit_export(
+    arguments: argparse.Namespace,
+    demo: dict[str, Any],
+    read_live: Callable[[str, str], dict[str, Any]],
+    configured_packages: tuple[bytes, ...],
+) -> None:
+    state_dir = arguments.state_dir.resolve()
+    edits = EditStore(state_dir / "edits")
+    edit = edits.show(arguments.library, arguments.cell)["edit"]
+    if edit is None:
+        raise RequestError("Cell edit proposal not found.", "not-found", 3)
+    snapshot = (
+        read_demo_snapshot(demo, arguments.library, arguments.cell)
+        if arguments.source == "demo"
+        else read_live(arguments.library, arguments.cell)
+    )
+    if edit["base_revision"] != app.revision(snapshot):
+        raise RequestError("The schematic changed. Read a new snapshot.", "stale-revision", 6)
+    packages = [json.loads(package) for package in configured_packages]
+    cache = state_dir / "symbol-cache"
+    if cache.is_dir():
+        for path in sorted(cache.glob("*.json")):
+            packages.append(load_package(path))
+    exported = export_bridge_manifest(
+        snapshot,
+        edit["changes"],
+        packages,
+        output_library=arguments.output_library,
+        output_cell=arguments.output_cell,
+        grid=arguments.grid,
+    )
+    arguments.output.mkdir(parents=True, exist_ok=True)
+    targets = {
+        "manifest": arguments.output / "manifest.json",
+        "process_map": arguments.output / "process-map.json",
+        "report": arguments.output / "report.json",
+    }
+    if not arguments.force:
+        existing = [str(path) for path in targets.values() if path.exists()]
+        if existing:
+            raise RequestError("Export output files already exist; use --force.", "output-exists", 5)
+    for key, path in targets.items():
+        write_json_atomic(path, exported[key])
+    emit(
+        {
+            "ok": exported["ok"],
+            "output": str(arguments.output),
+            "files": {key: str(path) for key, path in targets.items()},
+            "report": exported["report"],
+        }
+    )
+    if not exported["ok"]:
+        raise SystemExit(1)
+
+
 def execute_symbols(arguments: argparse.Namespace, parse: Parser) -> None:
     if arguments.symbol_action == "inspect":
         emit(summarize_package(load_package(arguments.file)))
@@ -292,7 +374,7 @@ def import_handoff(payload: Any, store: RequestStore) -> dict[str, Any]:
 
 
 def execute(arguments: argparse.Namespace, parse: Parser) -> None:
-    if arguments.command == "edit":
+    if arguments.command == "edit" and arguments.edit_action != "export":
         edits = EditStore(arguments.state_dir.resolve() / "edits")
         emit(
             {"ok": True, "edits": edits.list()}
@@ -325,6 +407,9 @@ def execute(arguments: argparse.Namespace, parse: Parser) -> None:
         execute_symbols(arguments, parse)
         return
     demo, read_live, store, packages, library_reader, symbol_reader = context(arguments)
+    if arguments.command == "edit" and arguments.edit_action == "export":
+        execute_edit_export(arguments, demo, read_live, packages)
+        return
     if arguments.review:
         if arguments.command not in (None, "serve"):
             parse.error("--review cannot be combined with a subcommand.")
