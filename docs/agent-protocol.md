@@ -124,6 +124,7 @@ The old token cannot renew the lease after takeover.
 Check its target, changes, simulation text, and acceptance text.
 The op field selects each structured change.
 Operations are connect, disconnect, add-instance, remove-instance, set-parameters, add-pin, and flip-horizontal.
+An add-pin change can include xy and one of the eight supported orientations; without xy the pin has no geometry.
 Change order matters.
 An added instance can be used by later changes.
 Master terminals come from a matching snapshot instance or a read-only master lookup.

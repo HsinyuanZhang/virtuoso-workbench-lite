@@ -177,6 +177,7 @@ def test_every_agent_transition(store, request_payload, action, state):
         {"op": "remove-instance", "name": "MN1"},
         {"op": "set-parameters", "instance": "MN1", "parameters": {}},
         {"op": "add-pin", "name": "OUT2", "direction": "output", "net": "NEW"},
+        {"op": "add-pin", "name": "OUT3", "direction": "output", "net": "NEW", "xy": [1, 2], "orientation": "MX"},
     ],
 )
 def test_each_operation_valid(demo, change):
@@ -218,6 +219,7 @@ def test_each_operation_valid(demo, change):
         {"op": "add-pin", "name": "VDD", "direction": "input", "net": "VDD"},
         {"op": "add-pin", "name": "OUT2", "direction": "wrong", "net": "N"},
         {"op": "add-pin", "name": "OUT2", "direction": "output", "net": "bad/net"},
+        {"op": "add-pin", "name": "OUT2", "direction": "output", "net": "N", "orientation": "bad"},
     ],
 )
 def test_each_operation_invalid(demo, change):

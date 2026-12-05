@@ -301,6 +301,7 @@ Topology and device parameters are structured changes. Simulation setup and
 acceptance targets are natural-language text. Requests contain 1–200 ordered
 changes. Each change uses an `op` field. Supported operations are `connect`,
 `disconnect`, `add-instance`, `remove-instance`, `set-parameters`, and `add-pin`.
+`add-pin` can also carry `xy` and one of the eight schematic orientations.
 
 First read the snapshot and its revision:
 

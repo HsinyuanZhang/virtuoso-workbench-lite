@@ -353,14 +353,26 @@ def apply_changes(
             instance("instance")
             change["parameters"] = parameters(change["parameters"])
         elif operation == "add-pin":
-            obj(change, ("op", "name", "direction", "net"))
+            obj(change, ("op", "name", "direction", "net"), ("xy", "orientation"))
             name(change["name"])
             name(change["net"])
             if change["direction"] not in ("input", "output", "inputOutput"):
                 raise RequestError("Invalid pin direction.")
+            if "xy" in change:
+                change["xy"] = point(change["xy"])
+            if "orientation" in change and (
+                not isinstance(change["orientation"], str) or change["orientation"] not in ORIENTATIONS
+            ):
+                raise RequestError("Unsupported pin orientation.")
             if any(pin["name"] == change["name"] for pin in working["pins"]):
                 raise RequestError("The added pin name already exists.")
-            working["pins"].append({key: change[key] for key in ("name", "direction", "net")})
+            working["pins"].append(
+                {
+                    key: copy.deepcopy(change[key])
+                    for key in ("name", "direction", "net", "xy", "orientation")
+                    if key in change
+                }
+            )
         else:
             raise RequestError("Unknown change operation.")
         validated.append(change)
